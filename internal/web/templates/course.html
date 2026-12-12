@@ -1,0 +1,28 @@
+{{define "course.html"}}{{template "head" .}}
+<div class="head">
+  <div class="l">
+    <h1>{{if .Code}}{{.Code}}: {{end}}{{.Name}}</h1>
+    <div class="meta">{{.Returned}}</div>
+  </div>
+  {{if .Pct}}<div class="myscore"><div class="lbl">Average</div><span class="big">{{.Pct}}</span></div>{{end}}
+</div>
+<h2 class="sec">Assignments</h2>
+<div style="overflow-x:auto">
+  <table>
+    <thead><tr><th>Title</th><th>Due date</th><th>Status</th><th>Score</th></tr></thead>
+    <tbody>
+    {{range .Rows}}
+      <tr><td><a href="{{.Href}}">{{.Title}}</a></td><td>{{.Due}}</td><td><span class="pill {{.Kind}}">{{.Status}}</span></td>{{if .Score}}<td class="score">{{.Score}}</td>{{else}}<td class="meta">—</td>{{end}}</tr>
+    {{else}}
+      <tr><td colspan="4" class="meta">No assignments yet.</td></tr>
+    {{end}}
+    </tbody>
+  </table>
+</div>
+{{if .Chart}}
+<details>
+  <summary>Show score chart</summary>
+  {{.Chart}}
+</details>
+{{end}}
+{{template "foot" .}}{{end}}

@@ -1,0 +1,82 @@
+{{define "assignment.html"}}{{template "head" .}}
+<section class="card ahead">
+  <div class="top">
+    <a class="back" href="{{.CourseHref}}">← Back to course</a>
+    <h1>{{.Title}}</h1>
+    <div class="meta">{{.CourseLabel}} · {{join .Meta " · "}}</div>
+  </div>
+  <div class="bottom">
+    <div class="myscore">
+      {{if .Open}}<div class="lbl">Due</div><span class="tbd">{{.DueAt}}</span><span class="pts">({{.Left}})</span>
+      {{else}}<div class="lbl">My score</div>
+      {{if .Pct}}<span class="big">{{.Pct}}%</span><span class="pts">({{.PointsLine}})</span>
+      {{else}}<span class="tbd">{{.Grading}}</span><span class="pts">({{.PointsLine}})</span>{{end}}{{end}}
+    </div>
+    <div class="links">
+      <a href="{{.TemplateHref}}">Download template</a>
+      {{if .Open}}<a href="#submit">Submit</a>{{end}}
+    </div>
+  </div>
+</section>
+
+{{range .Problems}}
+<article class="card" id="{{.Anchor}}">
+  <div class="ch">
+    <h2>Q{{.ID}}{{if .Bonus}} <span class="bonus">Bonus</span>{{end}}</h2>
+    <span class="sb{{if .Earned}}{{if eq .Earned "0"}}{{if not .Bonus}} zero{{end}}{{else if .Lost}} part{{else}} full{{end}}{{else}} tbd{{end}}">{{if .Earned}}<span class="e">{{.Earned}}</span>{{else}}<span class="e blank">–</span>{{end}}<span class="out">/ {{.Points}}</span></span>
+  </div>
+  {{if .StatementErr}}<div class="err">This statement doesn't compile:<pre>{{.StatementErr}}</pre></div>
+  {{else}}<div class="typ stmt">{{.Statement}}</div>{{end}}
+  <div class="hair"></div>
+  {{if .Feedback}}<div class="split">{{end}}
+  {{if not .Answered}}<p class="none">No answer submitted.</p>
+  {{else if .AnswerErr}}<div class="typ" style="min-width:0"><div class="err">This answer couldn't be rendered:<pre>{{.AnswerErr}}</pre></div><pre class="src">{{.AnswerSrc}}</pre></div>
+  {{else}}<div class="typ">{{.Answer}}</div>{{end}}
+  {{if .Feedback}}
+    <aside class="fb" aria-label="Grader feedback">
+      <div class="typ">{{.Summary}}</div>
+      {{range .Comments}}
+      <div class="cm{{if not .N}} static{{end}}"{{if .N}} role="button" tabindex="0" data-c="{{.N}}"{{end}}>
+        <span class="n{{if .Serious}} bad{{end}}">{{.Num}}</span><div class="typ">{{.HTML}}</div>{{if .Ded}}<span class="ded">−{{.Ded}}</span>{{end}}
+      </div>
+      {{end}}
+    </aside>
+  </div>
+  {{end}}
+</article>
+{{end}}
+
+{{if .Open}}
+<section class="card" id="submit">
+<div class="ch"><h2>Submit</h2>{{if .SubmittedAt}}<span class="meta">Last submitted {{.SubmittedAt}}</span>{{end}}</div>
+<form class="up" method="post" action="{{.SubmitHref}}" enctype="multipart/form-data">
+  <label for="files">Upload your filled-in template, a .typ file. If it uses images of your own, keep them in the same folder and select them all together. Uploading again replaces your submission.</label>
+  <input id="files" name="files" type="file" multiple accept=".typ,.png,.jpg,.jpeg,.gif,.svg,.webp" required>
+  <button type="submit">Upload</button>
+</form>
+{{if .Notice.Err}}<div class="err" style="white-space:pre-wrap">{{.Notice.Err}}</div>{{end}}
+{{if .Notice.OK}}<p class="ok">Submitted {{.SubmittedAt}}.</p>{{end}}
+</section>
+{{end}}
+
+<script>
+// Click a comment to highlight its passage (and vice versa).
+function toggle(e) {
+  var t = e.target.closest('.cm[data-c], mark[data-c]');
+  if (!t) return;
+  var card = t.closest('.card'), n = t.dataset.c;
+  var on = !t.classList.contains('on');
+  card.querySelectorAll('.on').forEach(function (x) { x.classList.remove('on'); });
+  if (!on) return;
+  card.querySelectorAll('[data-c="' + n + '"]').forEach(function (x) { x.classList.add('on'); });
+  if (t.tagName !== 'MARK') {
+    var m = card.querySelector('mark[data-c="' + n + '"]');
+    if (m) m.scrollIntoView({block: 'nearest', behavior: 'smooth'});
+  }
+}
+document.addEventListener('click', toggle);
+document.addEventListener('keydown', function (e) {
+  if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('.cm[data-c]')) { e.preventDefault(); toggle(e); }
+});
+</script>
+{{template "foot" .}}{{end}}
