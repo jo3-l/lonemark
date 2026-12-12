@@ -17,7 +17,7 @@ const (
 // progress is where an assignment stands for the student.
 type progress struct {
 	Status     status
-	Assignment *db.Assignment             // once grading starts, with the points it's graded out of
+	Assignment *db.Assignment
 	Submission *db.Submission             // latest upload; once grading starts, the graded one
 	Grading    *db.AssignmentGradingState // set when returned
 	Missed     bool                       // past due with nothing submitted
@@ -57,22 +57,20 @@ func shownSubmission(a *db.Assignment, subs []db.Submission, st *db.AssignmentGr
 // and grading state (nil if grading hasn't started).
 func progressOf(a *db.Assignment, subs []db.Submission, st *db.AssignmentGradingState, now time.Time) progress {
 	p := progress{Assignment: a, Submission: shownSubmission(a, subs, st, now)}
+	p.Points, p.Bonus = a.TotalPoints()
 	if now.Before(a.Due) {
 		p.Status = open
-		p.Points, p.Bonus = a.TotalPoints()
 		return p
 	}
 
 	p.Status = grading
 	p.Missed = p.Submission == nil
 	if st != nil {
-		p.Assignment = st.WithGradedPoints(a)
 		p.Stuck = st.NeedsAttention()
 	}
-	p.Points, p.Bonus = p.Assignment.TotalPoints()
-	if st != nil && st.Returned(now) {
+	if st != nil && st.ResultsVisibleAt(now) {
 		p.Status, p.Grading = returned, st
-		p.Score, p.Points = st.Totals(a)
+		p.Score = st.EarnedPoints()
 	}
 	return p
 }

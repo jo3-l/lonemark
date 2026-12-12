@@ -8,7 +8,7 @@ annotated work comes back. See `AUTHORING.md` for the content format.
 
 ## Run
 
-Requires Go 1.26+ and Typst 0.15 (`typst` on `PATH`). The first compile needs a
+Requires Go 1.27+ and Typst 0.15 (`typst` on `PATH`). The first compile needs a
 network connection, for the Typst packages that `typst-common` uses.
 
 ```sh
@@ -34,9 +34,10 @@ Submissions wait ungraded until you set a provider under `[grader]` in
 `lonemark.toml` and restart. `provider = "fake"` tries the app without an LLM.
 
 ```sh
-lonemark check                # validate the content; works while the server runs
-lonemark regrade cs341/a3     # discard a grading, to redo it (stop the server first)
-lonemark migrate              # upgrade the database, after a backup
+lonemark check                   # validate the content; works while the server runs
+lonemark regrade cs341/a3        # discard a grading, to redo it (stop the server first)
+lonemark retry-grading cs341/a3  # retry what grading gave up on (stop the server first)
+lonemark migrate                 # upgrade the database, after a backup
 ```
 
 After an upgrade that changes the database's schema, lonemark refuses to start
@@ -95,6 +96,6 @@ internal/
                  (e.g. progressOf), and renders; typst.go swaps the
                  template's paged layout for assignment-template-html.typ, and
                  answer_annotations.go highlights the passages comments refer to
-cmd/lonemark/    serve, check, migrate, regrade; finding, creating and locking the
-                 home folder (home.go)
+cmd/lonemark/    serve, check, migrate, regrade, retry-grading; finding, creating
+                 and locking the home folder (home.go)
 ```

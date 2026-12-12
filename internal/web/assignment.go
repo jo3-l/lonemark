@@ -67,7 +67,6 @@ func (s *Server) assignment(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) showAssignment(w http.ResponseWriter, r *http.Request, a *db.Assignment, code int, notice uploadNotice) {
 	p := s.progress(a)
-	a = p.Assignment
 	pg, _ := s.begin(a.Title)
 	pg.Current = a.Course.ID
 	pg.Crumbs = []crumb{{"Courses", "/"}, {courseLabel(a.Course), courseHref(a.Course)}, {a.ShortName(), ""}}

@@ -2,15 +2,15 @@ package db
 
 import (
 	"database/sql"
-	"encoding/json"
+	"encoding/json/v2"
 	"fmt"
 	"time"
 )
 
 // Submissions lists an assignment's submissions, oldest first.
-func (d *DB) Submissions(key string) ([]Submission, error) {
+func (d *DB) Submissions(assignmentKey string) ([]Submission, error) {
 	rows, err := d.conn.Query(`SELECT id, submitted_at FROM submissions
-		WHERE assignment_id = ? ORDER BY submitted_at, id`, key)
+		WHERE assignment_id = ? ORDER BY submitted_at, id`, assignmentKey)
 	if err != nil {
 		return nil, err
 	}
@@ -30,22 +30,23 @@ func (d *DB) Submissions(key string) ([]Submission, error) {
 	return out, rows.Err()
 }
 
-// GetUpload reads what was uploaded as a submission.
-func (d *DB) GetUpload(submissionID int64) (*Upload, error) {
-	up := &Upload{}
+// SubmissionContent returns the source, answers and files of the submission
+// with the given ID.
+func (d *DB) SubmissionContent(submissionID int64) (*SubmissionContent, error) {
+	content := &SubmissionContent{}
 	var answers []byte
 	err := d.conn.QueryRow(`SELECT submission_source, submission_preamble, submission_answers
-		FROM submissions WHERE id = ?`, submissionID).Scan(&up.Source, &up.Answers.Preamble, &answers)
+		FROM submissions WHERE id = ?`, submissionID).Scan(&content.Source, &content.Answers.Preamble, &answers)
 	if err == nil {
-		err = json.Unmarshal(answers, &up.Answers.ByProblem)
+		err = json.Unmarshal(answers, &content.Answers.ByProblem)
 	}
 	if err == nil {
-		up.Files, err = d.submissionFiles(submissionID)
+		content.Files, err = d.submissionFiles(submissionID)
 	}
 	if err != nil {
 		return nil, fmt.Errorf("reading submission %d: %w", submissionID, err)
 	}
-	return up, nil
+	return content, nil
 }
 
 func (d *DB) submissionFiles(submissionID int64) (map[string][]byte, error) {
@@ -67,10 +68,10 @@ func (d *DB) submissionFiles(submissionID int64) (map[string][]byte, error) {
 	return files, rows.Err()
 }
 
-// SaveSubmission stores an upload as a new submission to an assignment, made
-// at now.
-func (d *DB) SaveSubmission(key string, up *Upload, now time.Time) (Submission, error) {
-	answers, err := json.Marshal(up.Answers.ByProblem)
+// SaveSubmission stores content as a new submission to an assignment, made at
+// now.
+func (d *DB) SaveSubmission(assignmentKey string, content *SubmissionContent, now time.Time) (Submission, error) {
+	answers, err := json.Marshal(content.Answers.ByProblem)
 	if err != nil {
 		return Submission{}, err
 	}
@@ -78,19 +79,19 @@ func (d *DB) SaveSubmission(key string, up *Upload, now time.Time) (Submission, 
 	err = inTx(d.conn, func(tx *sql.Tx) error {
 		res, err := tx.Exec(`INSERT INTO submissions
 			(assignment_id, submitted_at, submission_source, submission_preamble, submission_answers) VALUES (?, ?, ?, ?, ?)`,
-			key, formatTime(s.SubmittedAt), up.Source, up.Answers.Preamble, string(answers))
+			assignmentKey, formatTime(s.SubmittedAt), content.Source, content.Answers.Preamble, string(answers))
 		if err != nil {
 			return err
 		}
 		if s.ID, err = res.LastInsertId(); err != nil {
 			return err
 		}
-		for path, content := range up.Files {
-			if content == nil {
-				content = []byte{} // an empty file, not NULL
+		for path, b := range content.Files {
+			if b == nil {
+				b = []byte{} // an empty file, not NULL
 			}
 			if _, err := tx.Exec(`INSERT INTO submission_files
-				(submission_id, file_path, file_content) VALUES (?, ?, ?)`, s.ID, path, content); err != nil {
+				(submission_id, file_path, file_content) VALUES (?, ?, ?)`, s.ID, path, b); err != nil {
 				return err
 			}
 		}
@@ -113,11 +114,11 @@ func (d *DB) RecordedAssignments() ([]string, error) {
 	defer rows.Close()
 	var out []string
 	for rows.Next() {
-		var key string
-		if err := rows.Scan(&key); err != nil {
+		var assignmentKey string
+		if err := rows.Scan(&assignmentKey); err != nil {
 			return nil, err
 		}
-		out = append(out, key)
+		out = append(out, assignmentKey)
 	}
 	return out, rows.Err()
 }

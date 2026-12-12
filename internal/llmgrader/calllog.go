@@ -1,7 +1,8 @@
 package llmgrader
 
 import (
-	"encoding/json"
+	"encoding/json/jsontext"
+	"encoding/json/v2"
 	"time"
 )
 
@@ -20,20 +21,21 @@ type callRecord struct {
 
 // logCall adds a call to the call log. Failing to isn't worth stopping
 // grading for.
-func (w *Worker) logCall(key, problemID string, call int, reply Reply, callErr error) {
+func (w *Worker) logCall(assignmentKey, problemID string, call int, reply Reply, callErr error) {
 	rec := callRecord{
-		Time: w.Now().UTC(), AssignmentID: key, ProblemID: problemID, CallNumber: call,
+		Time: w.Now().UTC(), AssignmentID: assignmentKey, ProblemID: problemID, CallNumber: call,
 		Model: w.cfg.Grader.Provider + "/" + w.cfg.Grader.Model,
 		Usage: reply.Usage, ResponseText: reply.Text,
 	}
 	if callErr != nil {
 		rec.Error = callErr.Error()
 	}
-	b, err := json.Marshal(rec)
+	// A provider's error may quote bytes that aren't valid UTF-8.
+	b, err := json.Marshal(rec, jsontext.AllowInvalidUTF8(true))
 	if err == nil {
 		_, err = w.llmCallLog.Write(append(b, '\n'))
 	}
 	if err != nil {
-		w.log.Printf("grader: %s: could not log an LLM call: %v", key, err)
+		w.log.Printf("grader: %s: could not log an LLM call: %v", assignmentKey, err)
 	}
 }

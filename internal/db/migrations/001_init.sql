@@ -30,12 +30,11 @@ CREATE TABLE assignment_grading_state (
 
 -- How grading each problem is going. Every problem gets a row when grading starts.
 CREATE TABLE problem_grading_state (
-  assignment_id         TEXT NOT NULL REFERENCES assignment_grading_state(assignment_id) ON DELETE CASCADE,
-  problem_id            TEXT NOT NULL,     -- "2(a)"
-  max_points            REAL NOT NULL,     -- fixed when grading starts
-  llm_call_count        INTEGER NOT NULL,  -- counts toward max_calls
-  last_grading_error    TEXT,              -- NULL if the last attempt didn't fail
-  gave_up_at_call_limit INTEGER,           -- max_calls when grading gave up; NULL if it didn't
+  assignment_id      TEXT NOT NULL REFERENCES assignment_grading_state(assignment_id) ON DELETE CASCADE,
+  problem_id         TEXT NOT NULL,               -- "2(a)"
+  llm_call_count     INTEGER NOT NULL,            -- counts toward max_calls_per_problem
+  last_grading_error TEXT,                        -- NULL if the last attempt didn't fail
+  gave_up            INTEGER NOT NULL DEFAULT 0,  -- 1 if grading gave up; "lonemark retry-grading" resets it
   PRIMARY KEY (assignment_id, problem_id)
 ) STRICT;
 

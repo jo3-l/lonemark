@@ -51,7 +51,7 @@ max_calls_per_problem = 3           # optional; LLM calls per problem, over all 
 
 `max_calls_per_problem` and `max_tokens_per_call` cap what grading can cost: at most
 `max_calls_per_problem * max_tokens_per_call` output tokens per answered problem, however often
-grading is retried or the server restarted. See [Grading and state](#grading-and-state)
+grading is retried automatically or the server restarted. See [Grading and state](#grading-and-state)
 for what happens at the cap.
 
 `provider = "fake"` returns placeholder feedback without calling an LLM. Use it
@@ -186,8 +186,9 @@ shows them, and the grader grades them, with the current files:
 - Don't change a problem's `id` or remove the problem. Its answers would no
   longer be shown or graded, and a problem with a new id counts as unanswered.
 - Don't remove or rename a figure, as answers may use it.
-- Points and the return time are fixed when grading starts. Regrading reads
-  them again.
+- Don't change points or `bonus` once grading starts. Scores already given
+  don't change, but are shown out of the new points. If you have to, regrade.
+- The return time is fixed when grading starts. Regrading sets it again.
 
 Submissions and grades belong to the assignment's folder name. Renaming the
 folder separates them, and the server warns about that when it starts.
@@ -210,6 +211,8 @@ Grading a problem is given up when its calls run out, or at once if the reply
 hits `max_tokens_per_call` or the model refuses, since a retry would fail the same way.
 The site then shows "Grading needs attention", and the server log says why.
 Problems already graded are kept. To resume, fix the cause (e.g. raise
-`max_tokens_per_call`), raise `max_calls_per_problem`, and restart the server.
+`max_tokens_per_call`), stop the server, run
+`lonemark retry-grading <course>/<assignment>` and start it again. Each problem
+that was given up then gets up to `max_calls_per_problem` calls again.
 
 Uploads are limited to a 200 KB `.typ`, since all of it is sent with every call.

@@ -72,7 +72,7 @@ func newAnswerJob(problem int, answer string, result *db.ProblemResult) *answerJ
 // renderSubmission fills in the answers, highlights and feedback.
 func (s *Server) renderSubmission(ctx context.Context, p progress, pvs []problemView) {
 	a := p.Assignment
-	up, err := s.db.GetUpload(p.Submission.ID)
+	up, err := s.db.SubmissionContent(p.Submission.ID)
 	if err != nil {
 		for i := range pvs {
 			pvs[i].Answered, pvs[i].AnswerErr = true, "Could not read the submission: "+err.Error()
@@ -88,7 +88,7 @@ func (s *Server) renderSubmission(ctx context.Context, p progress, pvs []problem
 		if p.Grading != nil {
 			if ps := p.Grading.Problem(prob.ID); ps != nil && ps.Result != nil {
 				result = ps.Result
-				pvs[i].Earned, pvs[i].Lost = formatPoints(result.EarnedPoints), result.EarnedPoints < ps.MaxPoints
+				pvs[i].Earned, pvs[i].Lost = formatPoints(result.EarnedPoints), result.EarnedPoints < prob.Points
 			}
 		}
 		if ans != "" {

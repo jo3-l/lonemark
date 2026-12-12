@@ -3,7 +3,7 @@ package llmgrader
 import (
 	"bytes"
 	"context"
-	"encoding/json"
+	"encoding/json/v2"
 	"io"
 	"log"
 	"os"
@@ -138,7 +138,7 @@ func (wt *workerTest) submit(answer string, at time.Time) db.Submission {
 	if err != nil {
 		wt.t.Fatal(err)
 	}
-	sub, err := wt.db.SaveSubmission(a.Key(), &db.Upload{Source: src, Answers: answers}, at)
+	sub, err := wt.db.SaveSubmission(a.Key(), &db.SubmissionContent{Source: src, Answers: answers}, at)
 	if err != nil {
 		wt.t.Fatal(err)
 	}
@@ -164,7 +164,7 @@ func TestStartState(t *testing.T) {
 	if want := due.Add(2 * time.Hour); !st.ScheduledReturnAt.Equal(want) {
 		t.Errorf("return at %v, want %v", st.ScheduledReturnAt, want)
 	}
-	if len(st.Problems) != 1 || st.Problems[0].MaxPoints != 5 {
+	if len(st.Problems) != 1 || st.Problems[0].ProblemID != "1" {
 		t.Errorf("problems %+v", st.Problems)
 	}
 }
@@ -208,10 +208,10 @@ bonus = true
 	if !st.Complete() || !st.ScheduledReturnAt.Equal(returnAt) {
 		t.Fatalf("state: %+v", st)
 	}
-	if s, p := st.Totals(g.assignment()); s != 4 || p != 5 { // problem 2 is a bonus
-		t.Fatalf("totals %v/%v", s, p)
+	if got := st.EarnedPoints(); got != 4 {
+		t.Fatalf("earned %v, want 4", got)
 	}
-	if st.Returned(due.Add(30*time.Minute)) || !st.Returned(due.Add(2*time.Hour)) {
+	if st.ResultsVisibleAt(due.Add(30*time.Minute)) || !st.ResultsVisibleAt(due.Add(2*time.Hour)) {
 		t.Fatal("return time not respected")
 	}
 	if g.llm.calls != 2 {
@@ -219,7 +219,8 @@ bonus = true
 	}
 }
 
-// However grading fails, a problem gets at most max_calls_per_problem calls.
+// However grading fails and however often the server restarts, a problem gets at
+// most max_calls_per_problem calls until it's reset.
 func TestCallCap(t *testing.T) {
 	tests := []struct {
 		name  string
@@ -248,13 +249,15 @@ func TestCallCap(t *testing.T) {
 				t.Errorf("next = %v, state = %+v; want it to need attention", next, st)
 			}
 
-			// Raising the cap resumes grading.
+			// Resetting it resumes grading, with as many calls again.
 			wt.llm.fail, wt.llm.text, wt.llm.err = false, "", nil
-			wt.cfg.Grader.MaxCallsPerProblem = 4
+			if n, err := wt.db.ForceResumeGrading("c/a1"); n != 1 || err != nil {
+				t.Fatalf("ForceResumeGrading = %v, %v; want 1", n, err)
+			}
 			wt.restart(wt.db)
 			wt.run()
-			if st := wt.state(); !st.Complete() || st.NeedsAttention() || wt.llm.calls != tc.calls+1 {
-				t.Errorf("after raising the cap: %d calls, state %+v", wt.llm.calls, st)
+			if st := wt.state(); !st.Complete() || st.NeedsAttention() || wt.llm.calls != tc.calls+1 || st.Problem("1").LLMCallCount != 1 {
+				t.Errorf("after resetting: %d calls, state %+v", wt.llm.calls, st)
 			}
 		})
 	}
@@ -273,7 +276,7 @@ func TestRejectedCallsAreFree(t *testing.T) {
 	if want := []time.Duration{10, 20, 40, 80, 120, 120}; !slices.Equal(waits, want) {
 		t.Errorf("waits = %d minutes, want %d", waits, want)
 	}
-	if ps := wt.state().Problem("1"); ps.LLMCallCount != 0 || ps.GaveUpAtCallLimit != 0 {
+	if ps := wt.state().Problem("1"); ps.LLMCallCount != 0 || ps.GaveUp {
 		t.Errorf("rejected calls were counted: %+v", ps)
 	}
 	wt.llm.err = nil
@@ -409,7 +412,7 @@ func TestExtraCallsCount(t *testing.T) {
 	}
 	wt.run()
 	// The second request starts below the limit of 3, and takes the count to 4.
-	if ps := wt.state().Problem("1"); calls != 2 || ps.LLMCallCount != 4 || ps.GaveUpAtCallLimit != 3 {
+	if ps := wt.state().Problem("1"); calls != 2 || ps.LLMCallCount != 4 || !ps.GaveUp {
 		t.Errorf("%d requests, state %+v", calls, ps)
 	}
 }

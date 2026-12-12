@@ -2,7 +2,8 @@ package llmgrader
 
 import (
 	_ "embed"
-	"encoding/json"
+	"encoding/json/jsontext"
+	"encoding/json/v2"
 	"fmt"
 	"math"
 	"strings"
@@ -134,10 +135,9 @@ func parseFeedback(text string) (*Feedback, error) {
 	if start < 0 || end < start {
 		return nil, fmt.Errorf("no JSON object found")
 	}
-	dec := json.NewDecoder(strings.NewReader(text[start : end+1]))
-	dec.DisallowUnknownFields()
+	dec := jsontext.NewDecoder(strings.NewReader(text[start : end+1]))
 	var fb Feedback
-	if err := dec.Decode(&fb); err != nil {
+	if err := json.UnmarshalDecode(dec, &fb, json.RejectUnknownMembers(true)); err != nil {
 		return nil, fmt.Errorf("JSON: %v", err)
 	}
 	if strings.TrimSpace(fb.Summary) == "" {

@@ -1,6 +1,7 @@
 package db
 
 import (
+	"errors"
 	"reflect"
 	"testing"
 	"time"
@@ -11,12 +12,12 @@ func TestGradingState(t *testing.T) {
 	if st, err := d.GradingState("c/a"); st != nil || err != nil {
 		t.Fatalf("missing state: %+v, %v", st, err)
 	}
-	sub, err := d.SaveSubmission("c/a", &Upload{}, t0)
+	sub, err := d.SaveSubmission("c/a", &SubmissionContent{}, t0)
 	if err != nil {
 		t.Fatal(err)
 	}
 	// The problems aren't in the order their IDs sort.
-	p10, p2 := &ProblemGradingState{ProblemID: "10", MaxPoints: 5}, &ProblemGradingState{ProblemID: "2", MaxPoints: 2.5}
+	p10, p2 := &ProblemGradingState{ProblemID: "10"}, &ProblemGradingState{ProblemID: "2"}
 	want := &AssignmentGradingState{
 		GradedSubmissionID: sub.ID, GradingStartedAt: t0, ScheduledReturnAt: t0.Add(time.Hour),
 		Problems: []*ProblemGradingState{p10, p2},
@@ -41,33 +42,42 @@ func TestGradingState(t *testing.T) {
 	}
 
 	// Calls are counted up to the limit, and corrected afterwards.
-	start := func(limit, want int) {
+	start := func(limit, want int, wantErr error) {
 		t.Helper()
-		if n, err := d.StartLLMCall("c/a", "10", limit); n != want || err != nil {
-			t.Fatalf("StartLLMCall = %v, %v; want %d", n, err, want)
+		if n, err := d.StartLLMCall("c/a", "10", limit); n != want || !errors.Is(err, wantErr) {
+			t.Fatalf("StartLLMCall = %v, %v; want %d, %v", n, err, want, wantErr)
 		}
 	}
-	start(2, 1)
-	start(2, 2)
-	start(2, 0)
+	start(2, 1, nil)
+	start(2, 2, nil)
+	start(2, 0, ErrLLMCallLimit)
 	p10.LLMCallCount = 2
-	check("ordinary call", d.FinishLLMCall("c/a", "10", 1))
+	check("ordinary call", d.AdjustLLMCallCount("c/a", "10", 0))
 	p10.LLMCallCount = 1
-	check("free call", d.FinishLLMCall("c/a", "10", 0))
+	check("free call", d.AdjustLLMCallCount("c/a", "10", -1))
 
 	p10.LastGradingError = "bad"
-	check("error", d.SaveProblemError("c/a", "10", "bad", 0))
+	check("error", d.SaveProblemError("c/a", "10", "bad", false))
 	if want.NeedsAttention() {
 		t.Error("the state shouldn't need attention yet")
 	}
-	p10.GaveUpAtCallLimit = 3
-	check("giving up", d.SaveProblemError("c/a", "10", "bad", 3))
+	p10.GaveUp = true
+	check("giving up", d.SaveProblemError("c/a", "10", "bad", true))
 	if want.Complete() || !want.NeedsAttention() {
 		t.Error("the state should need attention")
 	}
-	start(4, 2) // resumes
-	p10.LLMCallCount, p10.GaveUpAtCallLimit = 2, 0
-	check("resuming", nil)
+	reset := func(assignmentKey string, want int) {
+		t.Helper()
+		if n, err := d.ForceResumeGrading(assignmentKey); n != want || err != nil {
+			t.Fatalf("ForceResumeGrading(%q) = %v, %v; want %d", assignmentKey, n, err, want)
+		}
+	}
+	reset("c/b", 0)
+	check("resetting another assignment", nil)
+	reset("c/a", 1)
+	p10.LLMCallCount, p10.GaveUp = 0, false
+	check("resetting", nil)
+	reset("c/a", 0)
 
 	// 0 points is a result, and no comments an empty list.
 	p10.LastGradingError = ""
@@ -82,8 +92,8 @@ func TestGradingState(t *testing.T) {
 
 	for what, err := range map[string]error{
 		"result": d.SaveProblemResult("c/a", "9", p2.Result),
-		"error":  d.SaveProblemError("c/a", "9", "bad", 0),
-		"count":  d.FinishLLMCall("c/a", "9", 2),
+		"error":  d.SaveProblemError("c/a", "9", "bad", false),
+		"count":  d.AdjustLLMCallCount("c/a", "9", 1),
 	} {
 		if err == nil {
 			t.Errorf("saved the %s of an unknown problem", what)
@@ -104,16 +114,13 @@ func TestGradingState(t *testing.T) {
 	}
 }
 
-func TestGradedPoints(t *testing.T) {
-	a := &Assignment{Problems: []Problem{{ID: "1", Points: 5}, {ID: "2(a)", Points: 2.5, Bonus: true}}}
+func TestEarnedPoints(t *testing.T) {
 	st := &AssignmentGradingState{Problems: []*ProblemGradingState{
-		{ProblemID: "1", MaxPoints: 10, Result: &ProblemResult{EarnedPoints: 9}},
-		{ProblemID: "2(a)", MaxPoints: 4, Result: &ProblemResult{EarnedPoints: 3}}, // a bonus
+		{ProblemID: "1", Result: &ProblemResult{EarnedPoints: 9}},
+		{ProblemID: "2(a)", Result: &ProblemResult{EarnedPoints: 2.5}},
+		{ProblemID: "2(b)"}, // not graded yet
 	}}
-	if score, points := st.Totals(a); score != 12 || points != 10 {
-		t.Errorf("totals = %v/%v, want 12/10", score, points)
-	}
-	if got := st.WithGradedPoints(a); got.Problems[0].Points != 10 || a.Problems[0].Points != 5 {
-		t.Errorf("graded points %v, and the original's are now %v", got.Problems[0].Points, a.Problems[0].Points)
+	if got := st.EarnedPoints(); got != 11.5 {
+		t.Errorf("earned %v, want 11.5", got)
 	}
 }

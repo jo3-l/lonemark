@@ -20,15 +20,12 @@ type Course struct {
 }
 
 type Problem struct {
-	ID           string  `toml:"id"`
-	Points       float64 `toml:"points"`
-	Statement    string  `toml:"statement"`
-	GradingNotes string  `toml:"grading_notes"`
-	Bonus        bool    `toml:"bonus"` // adds to the score but not to the total it's out of
-
-	// ShortStatement is shown on the site instead of Statement, e.g. the
-	// problem's name. Typst markup, optional.
-	ShortStatement string `toml:"short"`
+	ID             string  `toml:"id"`
+	Points         float64 `toml:"points"`
+	Statement      string  `toml:"statement"`
+	GradingNotes   string  `toml:"grading_notes"`
+	Bonus          bool    `toml:"bonus"`
+	ShortStatement string  `toml:"short"`
 }
 
 // SiteStatement is the Typst markup the site shows for the problem. The
@@ -51,7 +48,7 @@ type Assignment struct {
 	Files  map[string][]byte `toml:"-"` // the folder's other files (figures), by slash-separated path
 }
 
-// Key identifies an assignment: "cs341/a3" or "adhoc/measure-warmup".
+// Key identifies the assignment: "cs341/a3" or "adhoc/measure-warmup".
 func (a *Assignment) Key() string { return a.Course.ID + "/" + a.ID }
 
 // ShortName is the assignment's short title, or its title if it has none.
@@ -70,10 +67,10 @@ func (a *Assignment) TotalPoints() (points, bonus float64) {
 	return
 }
 
-// Content is everything authored: the courses and their assignments.
+// Content represents course and assignment data.
 type Content struct {
 	GraderPrompt string    // the global grader.md
-	Courses      []*Course // sorted by ID; the ad-hoc pseudo-course last, if it has assignments
+	Courses      []*Course // sorted by ID with the ad-hoc pseudo-course last, if it has assignments
 
 	byKey    map[string]*Assignment
 	byCourse map[string]*Course
@@ -104,13 +101,15 @@ func (c *Content) AllAssignments() []*Assignment {
 	return out
 }
 
+// Submission records that a submission was made. What was submitted is in its
+// SubmissionContent.
 type Submission struct {
 	ID          int64
 	SubmittedAt time.Time
 }
 
 // LatestSubmission returns the newest of subs made no later than cutoff, or
-// nil. It assumes that subs is sorted oldest first.
+// nil if no such submission exists. It assumes that subs is sorted oldest first.
 func LatestSubmission(subs []Submission, cutoff time.Time) *Submission {
 	for i := len(subs) - 1; i >= 0; i-- {
 		if !subs[i].SubmittedAt.After(cutoff) {
@@ -120,7 +119,8 @@ func LatestSubmission(subs []Submission, cutoff time.Time) *Submission {
 	return nil
 }
 
-// FindSubmission returns the submission with the given ID, or nil.
+// FindSubmission returns the submission with the given ID, or nil if no
+// such submission exists.
 func FindSubmission(subs []Submission, id int64) *Submission {
 	for i := range subs {
 		if subs[i].ID == id {
@@ -130,8 +130,8 @@ func FindSubmission(subs []Submission, id int64) *Submission {
 	return nil
 }
 
-// Upload is what a student handed in: the .typ source, and any images it uses.
-type Upload struct {
+// SubmissionContent is what a student handed in: the .typ source, and any images it uses.
+type SubmissionContent struct {
 	Source  string
 	Answers Answers           // extracted from Source when it was uploaded
 	Files   map[string][]byte // slash-separated relative paths
@@ -155,16 +155,14 @@ type AssignmentGradingState struct {
 // ProblemGradingState is how grading one problem is going.
 type ProblemGradingState struct {
 	ProblemID string
-	MaxPoints float64 // fixed when grading starts
 
 	// LLMCallCount counts the LLM calls made for the problem that may have
-	// been billed, including one in progress.
+	// been billed, including one in progress. ForceResumeGrading resets it.
 	LLMCallCount     int
 	LastGradingError string // "" if the last attempt didn't fail
-	// GaveUpAtCallLimit is the max_calls_per_problem in effect when grading
-	// the problem was given up; 0 if it wasn't. Grading resumes once
-	// max_calls_per_problem is higher.
-	GaveUpAtCallLimit int
+	// GaveUp is whether grading gave up on the problem. Grading it resumes only
+	// after ForceResumeGrading.
+	GaveUp bool
 
 	Result *ProblemResult // nil until the problem is graded
 }
@@ -176,30 +174,32 @@ type ProblemResult struct {
 	FeedbackComments []Comment
 }
 
-// Comment is one grader comment. Comment text is Typst markup.
+// Comment is one grader comment. Comment text is conventionally--but not
+// guaranteed to be--Typst markup.
 type Comment struct {
 	Quote     string  `json:"quote"` // exact substring of the answer, or ""
 	Comment   string  `json:"comment"`
 	Deduction float64 `json:"deduction"`
-	Serious   bool    `json:"serious,omitempty"`
+	Serious   bool    `json:"serious,omitzero"`
 }
 
-// Complete reports whether every problem is graded.
+// Complete reports whether every problem in the assignment has been graded.
 func (st *AssignmentGradingState) Complete() bool {
 	return !slices.ContainsFunc(st.Problems, func(p *ProblemGradingState) bool { return p.Result == nil })
 }
 
-// NeedsAttention reports whether grading gave up on some problem, so it can't
-// complete by itself.
+// NeedsAttention reports whether grading gave up on some problem, either
+// because it reached the LLM call limit or because of an error that retrying
+// wouldn't fix.
 func (st *AssignmentGradingState) NeedsAttention() bool {
 	return slices.ContainsFunc(st.Problems, func(p *ProblemGradingState) bool {
-		return p.Result == nil && p.GaveUpAtCallLimit > 0
+		return p.Result == nil && p.GaveUp
 	})
 }
 
-// Returned reports whether the results are visible at time now.
-func (st *AssignmentGradingState) Returned(now time.Time) bool {
-	return st.Complete() && !now.Before(st.ScheduledReturnAt)
+// ResultsVisibleAt reports whether the student may see the results at time t.
+func (st *AssignmentGradingState) ResultsVisibleAt(t time.Time) bool {
+	return st.Complete() && !t.Before(st.ScheduledReturnAt)
 }
 
 func (st *AssignmentGradingState) Problem(id string) *ProblemGradingState {
@@ -211,33 +211,14 @@ func (st *AssignmentGradingState) Problem(id string) *ProblemGradingState {
 	return nil
 }
 
-// Totals is the score on a, including points earned on bonus problems, and
-// what it's out of, which excludes them. So score can exceed points.
-func (st *AssignmentGradingState) Totals(a *Assignment) (score, points float64) {
-	bonus := map[string]bool{}
-	for _, p := range a.Problems {
-		bonus[p.ID] = p.Bonus
-	}
+// EarnedPoints returns the total points earned on the problems graded so far,
+// including bonus problems.
+func (st *AssignmentGradingState) EarnedPoints() float64 {
+	var total float64
 	for _, p := range st.Problems {
 		if p.Result != nil {
-			score += p.Result.EarnedPoints
-		}
-		if !bonus[p.ProblemID] {
-			points += p.MaxPoints
+			total += p.Result.EarnedPoints
 		}
 	}
-	return
-}
-
-// WithGradedPoints returns a with the points its problems are graded out of,
-// which may have been edited since.
-func (st *AssignmentGradingState) WithGradedPoints(a *Assignment) *Assignment {
-	out := *a
-	out.Problems = slices.Clone(a.Problems)
-	for i := range out.Problems {
-		if p := st.Problem(out.Problems[i].ID); p != nil {
-			out.Problems[i].Points = p.MaxPoints
-		}
-	}
-	return &out
+	return total
 }

@@ -2,7 +2,8 @@ package llmgrader
 
 import (
 	"context"
-	"encoding/json"
+	"encoding/json/jsontext"
+	"encoding/json/v2"
 	"errors"
 	"io"
 	"net/http"
@@ -24,13 +25,13 @@ func TestPromptCaching(t *testing.T) {
 	}}
 
 	type block struct {
-		Text         string          `json:"text"`
-		CacheControl json.RawMessage `json:"cache_control"`
+		Text         string         `json:"text"`
+		CacheControl jsontext.Value `json:"cache_control"`
 	}
 	type body struct {
-		System   json.RawMessage `json:"system"`
+		System   jsontext.Value `json:"system"`
 		Messages []struct {
-			Content json.RawMessage `json:"content"`
+			Content jsontext.Value `json:"content"`
 		} `json:"messages"`
 	}
 	tests := []struct {

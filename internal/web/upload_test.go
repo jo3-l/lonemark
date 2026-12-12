@@ -15,7 +15,7 @@ import (
 type uploadFile struct{ name, body string }
 
 func TestReadUpload(t *testing.T) {
-	read := func(files ...uploadFile) (*db.Upload, error) {
+	read := func(files ...uploadFile) (*db.SubmissionContent, error) {
 		t.Helper()
 		var form bytes.Buffer
 		mw := multipart.NewWriter(&form)

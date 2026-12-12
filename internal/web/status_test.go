@@ -12,10 +12,10 @@ func TestProgressOf(t *testing.T) {
 	a := &db.Assignment{Due: due, Problems: []db.Problem{{ID: "1", Points: 4}}}
 	subs := []db.Submission{{ID: 1, SubmittedAt: due.Add(-time.Hour)}, {ID: 2, SubmittedAt: due.Add(time.Hour)}}
 	graded := &db.AssignmentGradingState{GradedSubmissionID: 1, ScheduledReturnAt: due.Add(2 * time.Hour),
-		Problems: []*db.ProblemGradingState{{ProblemID: "1", MaxPoints: 4, Result: &db.ProblemResult{EarnedPoints: 3}}}}
+		Problems: []*db.ProblemGradingState{{ProblemID: "1", Result: &db.ProblemResult{EarnedPoints: 3}}}}
 
 	stopped := &db.AssignmentGradingState{GradedSubmissionID: 1, ScheduledReturnAt: due.Add(2 * time.Hour),
-		Problems: []*db.ProblemGradingState{{ProblemID: "1", MaxPoints: 4, GaveUpAtCallLimit: 3}}}
+		Problems: []*db.ProblemGradingState{{ProblemID: "1", GaveUp: true}}}
 
 	tests := []struct {
 		name   string
@@ -54,8 +54,8 @@ func TestBonusTotals(t *testing.T) {
 	}
 	for _, tc := range []struct{ bonus, want float64 }{{0, 9}, {3, 12}} {
 		st := &db.AssignmentGradingState{GradedSubmissionID: 1, ScheduledReturnAt: due, Problems: []*db.ProblemGradingState{
-			{ProblemID: "1", MaxPoints: 10, Result: &db.ProblemResult{EarnedPoints: 9}},
-			{ProblemID: "2", MaxPoints: 4, Result: &db.ProblemResult{EarnedPoints: tc.bonus}}}}
+			{ProblemID: "1", Result: &db.ProblemResult{EarnedPoints: 9}},
+			{ProblemID: "2", Result: &db.ProblemResult{EarnedPoints: tc.bonus}}}}
 		p := progressOf(a, []db.Submission{{ID: 1, SubmittedAt: due}}, st, due.Add(time.Hour))
 		if p.Score != tc.want || p.Points != 10 {
 			t.Errorf("bonus %v: got %v/%v, want %v/10", tc.bonus, p.Score, p.Points, tc.want)

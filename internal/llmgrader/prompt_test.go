@@ -16,7 +16,7 @@ func TestParseFeedback(t *testing.T) {
 		{`no json here`, "no JSON object"},
 		{`{"summary":"","comments":[]}`, "summary is empty"},
 		{`{"summary":"s","comments":[{"comment":"c","deduction":-1}]}`, "deduction must be >= 0"},
-		{`{"summary":"s","score":3}`, "unknown field"},
+		{`{"summary":"s","score":3}`, "unknown object member"},
 	}
 	for _, tc := range tests {
 		_, err := parseFeedback(tc.in)

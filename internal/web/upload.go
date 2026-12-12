@@ -88,7 +88,7 @@ func (s *Server) submit(w http.ResponseWriter, r *http.Request) {
 
 // checkUpload reads and validates an upload. Its errors are shown to the
 // student as they are.
-func (s *Server) checkUpload(r *http.Request, a *db.Assignment, now time.Time) (*db.Upload, error) {
+func (s *Server) checkUpload(r *http.Request, a *db.Assignment, now time.Time) (*db.SubmissionContent, error) {
 	if !now.Before(a.Due) {
 		return nil, errors.New("Submissions closed at the deadline.")
 	}
@@ -132,9 +132,9 @@ var imageExts = []string{".png", ".jpg", ".jpeg", ".gif", ".svg", ".webp"}
 // readUpload reads the files of an upload: one .typ, and any images it uses.
 // Browsers send only the files' names, without folders, so the .typ has to
 // refer to its images by name.
-func readUpload(headers []*multipart.FileHeader) (*db.Upload, error) {
+func readUpload(headers []*multipart.FileHeader) (*db.SubmissionContent, error) {
 	typ := "" // the .typ file's name
-	up := &db.Upload{Files: map[string][]byte{}}
+	up := &db.SubmissionContent{Files: map[string][]byte{}}
 	for _, h := range headers {
 		name, ext := h.Filename, strings.ToLower(path.Ext(h.Filename))
 		_, duplicate := up.Files[name]

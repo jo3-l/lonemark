@@ -13,8 +13,7 @@ import (
 var migrationFS embed.FS
 
 // migrations are the schema changes in order. A database's version, kept in
-// its user_version, is how many it has had. Never edit one that has been
-// released; add another.
+// its user_version, is the number of schema changes applied to it.
 var migrations = readMigrations()
 
 func readMigrations() []string {
@@ -48,27 +47,27 @@ func (e *VersionError) Error() string {
 	return msg + `Run "lonemark migrate" to back it up and upgrade it.`
 }
 
-// Migration is what Migrate did.
-type Migration struct {
+// MigrationResult describes what Migrate did.
+type MigrationResult struct {
 	From, To int
 	Backup   string // path of the copy made before upgrading; "" if it was up to date
 }
 
 // Migrate upgrades the database at path to the current schema, after backing
 // it up next to the original. Nothing else may be using it.
-func Migrate(path string) (Migration, error) { return migrate(path, migrations, time.Now()) }
+func Migrate(path string) (MigrationResult, error) { return migrate(path, migrations, time.Now()) }
 
-func migrate(path string, migrations []string, now time.Time) (Migration, error) {
+func migrate(path string, migrations []string, now time.Time) (MigrationResult, error) {
 	conn, err := openSQLite(path, false)
 	if err != nil {
-		return Migration{}, err
+		return MigrationResult{}, err
 	}
 	defer conn.Close()
 	have, err := schemaVersion(conn)
 	if err != nil {
-		return Migration{}, fmt.Errorf("%s: %w", path, err)
+		return MigrationResult{}, fmt.Errorf("%s: %w", path, err)
 	}
-	m := Migration{From: have, To: len(migrations)}
+	m := MigrationResult{From: have, To: len(migrations)}
 	switch {
 	case have > len(migrations):
 		return m, &VersionError{path, have, len(migrations)}
@@ -88,10 +87,10 @@ func migrate(path string, migrations []string, now time.Time) (Migration, error)
 	return m, nil
 }
 
-// applyMigrations runs the migrations after version have, each in its own
-// transaction.
-func applyMigrations(conn *sql.DB, have int, migrations []string) error {
-	for v := have + 1; v <= len(migrations); v++ {
+// applyMigrations upgrades a database whose schema version is currentVersion by
+// running the migrations after that version, each in its own transaction.
+func applyMigrations(conn *sql.DB, currentVersion int, migrations []string) error {
+	for v := currentVersion + 1; v <= len(migrations); v++ {
 		err := inTx(conn, func(tx *sql.Tx) error {
 			if _, err := tx.Exec(migrations[v-1]); err != nil {
 				return err

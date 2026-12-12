@@ -2,34 +2,33 @@ package db
 
 import (
 	"database/sql"
-	"encoding/json"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 )
 
-// GradingState reads an assignment's grading state, with the results so far;
-// (nil, nil) if grading hasn't started.
-func (d *DB) GradingState(key string) (*AssignmentGradingState, error) {
-	st, err := d.gradingState(key)
+// GradingState reads an assignment's grading state, with the results so far.
+// It returns (nil, nil) if grading hasn't started.
+func (d *DB) GradingState(assignmentKey string) (*AssignmentGradingState, error) {
+	st, err := d.gradingState(assignmentKey)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
 	if err != nil {
-		return nil, fmt.Errorf("reading the grading state of %s: %w", key, err)
+		return nil, fmt.Errorf("reading the grading state of %s: %w", assignmentKey, err)
 	}
 	return st, nil
 }
 
-func (d *DB) gradingState(key string) (*AssignmentGradingState, error) {
-	// One query, so that everything it reads is from the same moment.
+func (d *DB) gradingState(assignmentKey string) (*AssignmentGradingState, error) {
 	rows, err := d.conn.Query(`
 		SELECT a.graded_submission_id, a.grading_started_at, a.scheduled_return_at,
-			p.problem_id, p.max_points, p.llm_call_count, p.last_grading_error, p.gave_up_at_call_limit,
+			p.problem_id, p.llm_call_count, p.last_grading_error, p.gave_up,
 			r.earned_points, r.feedback_summary, r.feedback_comments
 		FROM assignment_grading_state a
 		JOIN problem_grading_state p USING (assignment_id)
 		LEFT JOIN problem_results r USING (assignment_id, problem_id)
-		WHERE a.assignment_id = ? ORDER BY p.rowid`, key)
+		WHERE a.assignment_id = ? ORDER BY p.rowid`, assignmentKey)
 	if err != nil {
 		return nil, err
 	}
@@ -37,14 +36,14 @@ func (d *DB) gradingState(key string) (*AssignmentGradingState, error) {
 	var st *AssignmentGradingState
 	for rows.Next() {
 		var (
-			submission, gaveUp         sql.NullInt64
+			submission                 sql.NullInt64
 			started, returns           string
 			lastErr, summary, comments sql.NullString
 			earned                     sql.NullFloat64
 			p                          ProblemGradingState
 		)
 		if err := rows.Scan(&submission, &started, &returns,
-			&p.ProblemID, &p.MaxPoints, &p.LLMCallCount, &lastErr, &gaveUp,
+			&p.ProblemID, &p.LLMCallCount, &lastErr, &p.GaveUp,
 			&earned, &summary, &comments); err != nil {
 			return nil, err
 		}
@@ -57,7 +56,7 @@ func (d *DB) gradingState(key string) (*AssignmentGradingState, error) {
 				return nil, err
 			}
 		}
-		p.LastGradingError, p.GaveUpAtCallLimit = lastErr.String, int(gaveUp.Int64)
+		p.LastGradingError = lastErr.String
 		if earned.Valid {
 			p.Result = &ProblemResult{EarnedPoints: earned.Float64, FeedbackSummary: summary.String}
 			if err := json.Unmarshal([]byte(comments.String), &p.Result.FeedbackComments); err != nil {
@@ -75,71 +74,88 @@ func (d *DB) gradingState(key string) (*AssignmentGradingState, error) {
 	return st, nil
 }
 
-// StartGrading records that grading an assignment has started. It fails if it
-// already had. As grading goes on, the state is changed with StartLLMCall,
-// FinishLLMCall, SaveProblemResult and SaveProblemError.
-func (d *DB) StartGrading(key string, st *AssignmentGradingState) error {
+// StartGrading records that grading an assignment has started. It returns an
+// error if grading was already started. As grading goes on, the state is changed
+// with StartLLMCall, AdjustLLMCallCount, SaveProblemResult and SaveProblemError.
+func (d *DB) StartGrading(assignmentKey string, st *AssignmentGradingState) error {
 	err := inTx(d.conn, func(tx *sql.Tx) error {
 		if _, err := tx.Exec(`INSERT INTO assignment_grading_state
 			(assignment_id, graded_submission_id, grading_started_at, scheduled_return_at) VALUES (?, ?, ?, ?)`,
-			key, nullIfZero(st.GradedSubmissionID), formatTime(st.GradingStartedAt), formatTime(st.ScheduledReturnAt)); err != nil {
+			assignmentKey, nullIfZero(st.GradedSubmissionID), formatTime(st.GradingStartedAt), formatTime(st.ScheduledReturnAt)); err != nil {
 			return err
 		}
 		for _, p := range st.Problems {
 			if _, err := tx.Exec(`INSERT INTO problem_grading_state
-				(assignment_id, problem_id, max_points, llm_call_count) VALUES (?, ?, ?, 0)`,
-				key, p.ProblemID, p.MaxPoints); err != nil {
+				(assignment_id, problem_id, llm_call_count) VALUES (?, ?, 0)`,
+				assignmentKey, p.ProblemID); err != nil {
 				return fmt.Errorf("problem %s: %w", p.ProblemID, err)
 			}
 		}
 		return nil
 	})
 	if err != nil {
-		return fmt.Errorf("starting the grading of %s: %w", key, err)
+		return fmt.Errorf("starting the grading of %s: %w", assignmentKey, err)
 	}
 	return nil
 }
 
+// ErrLLMCallLimit is returned by StartLLMCall if the limit has been reached.
+var ErrLLMCallLimit = errors.New("LLM call limit reached")
+
 // StartLLMCall counts an LLM call that is about to be made for a problem, and
-// returns its number, from 1. If limit calls were already counted, it changes
-// nothing and returns 0: the call may not be made.
-func (d *DB) StartLLMCall(key, problemID string, limit int) (callNumber int, err error) {
+// returns its call number (1-based). If limit calls were already counted, it
+// changes nothing and returns ErrLLMCallLimit.
+func (d *DB) StartLLMCall(assignmentKey, problemID string, limit int) (callNumber int, err error) {
 	err = inTx(d.conn, func(tx *sql.Tx) error {
 		return tx.QueryRow(`UPDATE problem_grading_state
-			SET llm_call_count = llm_call_count + 1, gave_up_at_call_limit = NULL
+			SET llm_call_count = llm_call_count + 1
 			WHERE assignment_id = ? AND problem_id = ? AND llm_call_count < ?
-			RETURNING llm_call_count`, key, problemID, limit).Scan(&callNumber)
+			RETURNING llm_call_count`, assignmentKey, problemID, limit).Scan(&callNumber)
 	})
 	if errors.Is(err, sql.ErrNoRows) {
-		return 0, nil
+		return 0, ErrLLMCallLimit
 	}
 	if err != nil {
-		return 0, fmt.Errorf("counting an LLM call for %s, problem %s: %w", key, problemID, err)
+		return 0, fmt.Errorf("counting an LLM call for %s, problem %s: %w", assignmentKey, problemID, err)
 	}
 	return callNumber, nil
 }
 
-// FinishLLMCall corrects a problem's count of LLM calls after a call counted
-// by StartLLMCall, which turned out to use up callsUsed calls: 0 if it was
-// free, or more than 1 if the provider made extra calls for it.
-func (d *DB) FinishLLMCall(key, problemID string, callsUsed int) error {
-	if callsUsed == 1 {
-		return nil // as already counted
+// AdjustLLMCallCount adds delta to a problem's count of LLM calls. StartLLMCall
+// counts one call before it's made; if that turns out to be wrong, correct the
+// count afterwards with a delta of -1 if the call was free, or n if the provider
+// made n extra calls.
+func (d *DB) AdjustLLMCallCount(assignmentKey, problemID string, delta int) error {
+	if delta == 0 {
+		return nil
 	}
-	return d.updateProblem(key, problemID, `UPDATE problem_grading_state
-		SET llm_call_count = llm_call_count + ? WHERE assignment_id = ? AND problem_id = ?`, callsUsed-1, key, problemID)
+	return d.updateProblem(assignmentKey, problemID, `UPDATE problem_grading_state
+		SET llm_call_count = llm_call_count + ? WHERE assignment_id = ? AND problem_id = ?`, delta, assignmentKey, problemID)
 }
 
 // SaveProblemError records why the last attempt to grade a problem failed.
-// gaveUpAtCallLimit is the max_calls_per_problem in effect if grading it is given up, else 0.
-func (d *DB) SaveProblemError(key, problemID, msg string, gaveUpAtCallLimit int) error {
-	return d.updateProblem(key, problemID, `UPDATE problem_grading_state
-		SET last_grading_error = ?, gave_up_at_call_limit = ? WHERE assignment_id = ? AND problem_id = ?`,
-		msg, nullIfZero(gaveUpAtCallLimit), key, problemID)
+// gaveUp is whether grading gave up on the problem, rather than retrying later.
+func (d *DB) SaveProblemError(assignmentKey, problemID, msg string, gaveUp bool) error {
+	return d.updateProblem(assignmentKey, problemID, `UPDATE problem_grading_state
+		SET last_grading_error = ?, gave_up = ? WHERE assignment_id = ? AND problem_id = ?`,
+		msg, gaveUp, assignmentKey, problemID)
+}
+
+// ForceResumeGrading lets grading resume on the problems of an assignment that
+// it gave up on, with their counts of LLM calls back at 0. It returns the number
+// of problems that were reset.
+func (d *DB) ForceResumeGrading(assignmentKey string) (int, error) {
+	res, err := d.conn.Exec(`UPDATE problem_grading_state SET gave_up = 0, llm_call_count = 0
+		WHERE assignment_id = ? AND gave_up`, assignmentKey)
+	if err != nil {
+		return 0, fmt.Errorf("resetting the problems of %s that grading gave up on: %w", assignmentKey, err)
+	}
+	n, err := res.RowsAffected()
+	return int(n), err
 }
 
 // updateProblem runs an update of a problem's grading state, which must exist.
-func (d *DB) updateProblem(key, problemID, query string, args ...any) error {
+func (d *DB) updateProblem(assignmentKey, problemID, query string, args ...any) error {
 	res, err := d.conn.Exec(query, args...)
 	if err == nil {
 		var n int64
@@ -148,48 +164,43 @@ func (d *DB) updateProblem(key, problemID, query string, args ...any) error {
 		}
 	}
 	if err != nil {
-		return fmt.Errorf("saving the grading state of %s, problem %s: %w", key, problemID, err)
+		return fmt.Errorf("saving the grading state of %s, problem %s: %w", assignmentKey, problemID, err)
 	}
 	return nil
 }
 
-// SaveProblemResult records the outcome of grading a problem, which completes
-// it.
-func (d *DB) SaveProblemResult(key, problemID string, result *ProblemResult) error {
-	comments := result.FeedbackComments
-	if comments == nil {
-		comments = []Comment{} // [] in JSON, not null
-	}
-	b, err := json.Marshal(comments)
+// SaveProblemResult records the outcome of grading a problem.
+func (d *DB) SaveProblemResult(assignmentKey, problemID string, result *ProblemResult) error {
+	comments, err := json.Marshal(result.FeedbackComments)
 	if err != nil {
 		return err
 	}
 	err = inTx(d.conn, func(tx *sql.Tx) error {
 		if _, err := tx.Exec(`UPDATE problem_grading_state
-			SET last_grading_error = NULL, gave_up_at_call_limit = NULL
-			WHERE assignment_id = ? AND problem_id = ?`, key, problemID); err != nil {
+			SET last_grading_error = NULL, gave_up = 0
+			WHERE assignment_id = ? AND problem_id = ?`, assignmentKey, problemID); err != nil {
 			return err
 		}
 		_, err := tx.Exec(`INSERT INTO problem_results
 			(assignment_id, problem_id, earned_points, feedback_summary, feedback_comments) VALUES (?, ?, ?, ?, ?)`,
-			key, problemID, result.EarnedPoints, result.FeedbackSummary, string(b))
+			assignmentKey, problemID, result.EarnedPoints, result.FeedbackSummary, string(comments))
 		return err
 	})
 	if err != nil {
-		return fmt.Errorf("saving the result of %s, problem %s: %w", key, problemID, err)
+		return fmt.Errorf("saving the result of %s, problem %s: %w", assignmentKey, problemID, err)
 	}
 	return nil
 }
 
-// DeleteGradingState forgets an assignment's grading, results included, so
-// that it's graded again. It reports whether there was any.
-func (d *DB) DeleteGradingState(key string) (bool, error) {
-	st, err := d.GradingState(key)
+// DeleteGradingState deletes an assignment's grading state, including its
+// results, so that the assignment is graded again. It returns false if grading
+// hadn't started.
+func (d *DB) DeleteGradingState(assignmentKey string) (bool, error) {
+	st, err := d.GradingState(assignmentKey)
 	if st == nil || err != nil {
 		return false, err
 	}
-	// The problems' state and results are deleted with it: they cascade.
-	_, err = d.conn.Exec(`DELETE FROM assignment_grading_state WHERE assignment_id = ?`, key)
+	_, err = d.conn.Exec(`DELETE FROM assignment_grading_state WHERE assignment_id = ?`, assignmentKey)
 	return err == nil, err
 }
 

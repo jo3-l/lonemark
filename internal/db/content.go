@@ -70,8 +70,6 @@ func (d *DB) Content() (*Content, error) {
 	return d.content, d.contentErr
 }
 
-// fingerprintDir summarizes a directory's files (paths, sizes, mtimes), so a
-// reload is needed only when it changes.
 func fingerprintDir(dir string) string {
 	var b strings.Builder
 	filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
@@ -89,17 +87,6 @@ func fingerprintDir(dir string) string {
 	return b.String()
 }
 
-// contentErrors collects content errors, each prefixed with its file.
-type contentErrors []error
-
-func (e contentErrors) Error() string { return errors.Join(e...).Error() }
-
-func (e contentErrors) Unwrap() []error { return e }
-
-func (e *contentErrors) add(path, format string, args ...any) {
-	*e = append(*e, errors.New(path+": "+fmt.Sprintf(format, args...)))
-}
-
 // LoadContent reads and validates the content directory. Invalid courses and
 // assignments are left out and reported in the returned error, which
 // unwraps to one error for each; the content is nil only if dir can't be
@@ -109,39 +96,47 @@ func LoadContent(dir string) (*Content, error) {
 	if err != nil {
 		return nil, err
 	}
-	var errs contentErrors
-	prompt := loadGraderPrompt(filepath.Join(dir, "grader.md"), &errs)
-	c := NewContent(prompt, loadCourses(dir, prompt, &errs))
-	if len(errs) > 0 {
-		return c, errs
-	}
-	return c, nil
+	l := &contentLoader{dir: dir}
+	prompt := l.loadGraderPrompt()
+	c := NewContent(prompt, l.loadCourses(prompt))
+	return c, errors.Join(l.errs...)
 }
 
-func loadGraderPrompt(path string, errs *contentErrors) string {
+// contentLoader loads the content directory dir, collecting errors in errs.
+type contentLoader struct {
+	dir  string
+	errs []error
+}
+
+// reportf adds an error about the file or directory at path.
+func (l *contentLoader) reportf(path, format string, args ...any) {
+	l.errs = append(l.errs, errors.New(path+": "+fmt.Sprintf(format, args...)))
+}
+
+func (l *contentLoader) loadGraderPrompt() string {
+	path := filepath.Join(l.dir, "grader.md")
 	prompt, err := os.ReadFile(path)
 	if err != nil {
-		errs.add(path, "missing; it holds the default grader prompt")
+		l.reportf(path, "missing; it holds the default grader prompt")
 	}
 	return string(prompt)
 }
 
-// loadCourses loads the courses in the content directory dir.
-func loadCourses(dir, defaultGraderPrompt string, errs *contentErrors) []*Course {
+func (l *contentLoader) loadCourses(defaultGraderPrompt string) []*Course {
 	var out []*Course
-	entries, _ := os.ReadDir(filepath.Join(dir, "courses"))
+	entries, _ := os.ReadDir(filepath.Join(l.dir, "courses"))
 	for _, e := range entries {
 		if !e.IsDir() || strings.HasPrefix(e.Name(), ".") {
 			continue
 		}
-		if co := loadCourse(filepath.Join(dir, "courses", e.Name()), defaultGraderPrompt, errs); co != nil {
+		if co := l.loadCourse(e.Name(), defaultGraderPrompt); co != nil {
 			out = append(out, co)
 		}
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
 
 	adhoc := &Course{ID: AdhocID, Name: "Ad hoc", GraderPrompt: defaultGraderPrompt}
-	loadAssignments(adhoc, filepath.Join(dir, "adhoc"), errs)
+	l.loadAssignments(adhoc, filepath.Join(l.dir, "adhoc"))
 	if len(adhoc.Assignments) > 0 {
 		out = append(out, adhoc)
 	}
@@ -149,42 +144,43 @@ func loadCourses(dir, defaultGraderPrompt string, errs *contentErrors) []*Course
 }
 
 // loadCourse returns nil (and adds errors) if the course itself is invalid.
-// Its invalid assignments are only left out.
-func loadCourse(dir, defaultGraderPrompt string, errs *contentErrors) *Course {
-	id := filepath.Base(dir)
+// If only some of its assignments are invalid, it returns the course without
+// them.
+func (l *contentLoader) loadCourse(id, defaultGraderPrompt string) *Course {
+	dir := filepath.Join(l.dir, "courses", id)
 	switch {
 	case id == AdhocID:
-		errs.add(dir, "the course id %q is reserved", AdhocID)
+		l.reportf(dir, "the course id %q is reserved", AdhocID)
 		return nil
 	case !idRe.MatchString(id):
-		errs.add(dir, "course directory names must match %s", idRe)
+		l.reportf(dir, "course directory names must match %s", idRe)
 		return nil
 	}
 	co := &Course{ID: id, GraderPrompt: defaultGraderPrompt}
 	path := filepath.Join(dir, "course.toml")
 	if err := tomlx.DecodeFileStrict(path, co); err != nil {
-		*errs = append(*errs, err)
+		l.errs = append(l.errs, err)
 		return nil
 	}
 	if co.Name == "" {
-		errs.add(path, "name is required")
+		l.reportf(path, "name is required")
 		return nil
 	}
 	if b, err := os.ReadFile(filepath.Join(dir, "grader.md")); err == nil {
 		co.GraderPrompt = string(b)
 	}
-	loadAssignments(co, dir, errs)
+	l.loadAssignments(co, dir)
 	return co
 }
 
-func loadAssignments(co *Course, dir string, errs *contentErrors) {
+func (l *contentLoader) loadAssignments(co *Course, dir string) {
 	entries, _ := os.ReadDir(dir)
 	for _, e := range entries {
 		adir := filepath.Join(dir, e.Name())
 		if _, err := os.Stat(filepath.Join(adir, "assignment.toml")); err != nil || !e.IsDir() {
 			continue
 		}
-		if a := loadAssignment(co, adir, errs); a != nil {
+		if a := l.loadAssignment(co, adir); a != nil {
 			co.Assignments = append(co.Assignments, a)
 		}
 	}
@@ -197,17 +193,16 @@ func loadAssignments(co *Course, dir string, errs *contentErrors) {
 	})
 }
 
-// loadAssignment returns nil (and adds errors) if the assignment is invalid, so
-// that it isn't served.
-func loadAssignment(co *Course, dir string, errs *contentErrors) *Assignment {
+// loadAssignment returns nil (and adds errors) if the assignment is invalid.
+func (l *contentLoader) loadAssignment(co *Course, dir string) *Assignment {
 	path := filepath.Join(dir, "assignment.toml")
 	if !idRe.MatchString(filepath.Base(dir)) {
-		errs.add(dir, "assignment directory names must match %s", idRe)
+		l.reportf(dir, "assignment directory names must match %s", idRe)
 		return nil
 	}
 	a := &Assignment{ID: filepath.Base(dir), Course: co, Code: co.Code}
 	if err := tomlx.DecodeFileStrict(path, a); err != nil {
-		*errs = append(*errs, err)
+		l.errs = append(l.errs, err)
 		return nil
 	}
 	problems := validateAssignment(a)
@@ -217,7 +212,7 @@ func loadAssignment(co *Course, dir string, errs *contentErrors) *Assignment {
 	}
 	a.Files = files
 	for _, p := range problems {
-		errs.add(path, "%s", p)
+		l.reportf(path, "%s", p)
 	}
 	if len(problems) > 0 {
 		return nil

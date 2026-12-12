@@ -87,7 +87,8 @@ func (w *Worker) Run(ctx context.Context) {
 
 // GradeDueAssignments grades every assignment that is past due and not
 // completely graded, and returns when to run next (zero: nothing pending).
-// Problems it gave up on are left alone until max_calls_per_problem is raised.
+// Problems it gave up on are left alone until they are reset with
+// db.ForceResumeGrading.
 //
 // lastRetryDelay is the retryDelay returned by the run before: how long to
 // wait before retrying what failed, or 0 if nothing did.
@@ -107,7 +108,7 @@ func (w *Worker) GradeDueAssignments(ctx context.Context, lastRetryDelay time.Du
 		switch {
 		case err != nil:
 			w.log.Printf("grader: %v", err)
-		case state != nil && !canProgress(state, w.cfg.Grader.MaxCallsPerProblem):
+		case state != nil && !canProgress(state):
 			// do nothing
 		case w.Now().Before(assignment.Due):
 			updateNextRun(assignment.Due)
@@ -130,16 +131,10 @@ func (w *Worker) GradeDueAssignments(ctx context.Context, lastRetryDelay time.Du
 
 // canProgress reports whether grading has a problem left to work on: one that
 // is neither graded nor given up.
-func canProgress(state *db.AssignmentGradingState, maxCalls int) bool {
+func canProgress(state *db.AssignmentGradingState) bool {
 	return slices.ContainsFunc(state.Problems, func(ps *db.ProblemGradingState) bool {
-		return ps.Result == nil && !gaveUp(ps, maxCalls)
+		return ps.Result == nil && !ps.GaveUp
 	})
-}
-
-// gaveUp reports whether grading ps was given up, and max_calls_per_problem hasn't been
-// raised since.
-func gaveUp(ps *db.ProblemGradingState, maxCalls int) bool {
-	return ps.GaveUpAtCallLimit > 0 && ps.GaveUpAtCallLimit >= maxCalls
 }
 
 // gradeAssignment grades one assignment, continuing where it left off if
@@ -156,8 +151,8 @@ func (w *Worker) gradeAssignment(ctx context.Context, assignment *db.Assignment)
 
 // gradingPlan is what's left to do to grade an assignment.
 type gradingPlan struct {
-	assignment *db.Assignment // with the points it's graded out of
-	source     string         // the whole submission
+	assignment *db.Assignment
+	source     string // the whole submission
 
 	start      *db.AssignmentGradingState // the state to start with; nil if grading had started
 	unanswered []string                   // problem ids that get 0, without the LLM
@@ -172,7 +167,7 @@ type answerToGrade struct {
 // planGrading works out what's left to do to grade an assignment. It only
 // reads from the database.
 func (w *Worker) planGrading(assignment *db.Assignment) (*gradingPlan, error) {
-	plan := &gradingPlan{}
+	plan := &gradingPlan{assignment: assignment}
 	state, err := w.db.GradingState(assignment.Key())
 	if err != nil {
 		return nil, err
@@ -190,20 +185,19 @@ func (w *Worker) planGrading(assignment *db.Assignment) (*gradingPlan, error) {
 		state = startState(assignment, submissionID, w.Now(), w.cfg.GradeDelay.Duration+jitter)
 		plan.start = state
 	}
-	plan.assignment = state.WithGradedPoints(assignment)
 
 	var answers map[string]string
 	if state.GradedSubmissionID != 0 {
-		upload, err := w.db.GetUpload(state.GradedSubmissionID)
+		content, err := w.db.SubmissionContent(state.GradedSubmissionID)
 		if err != nil {
 			return nil, err
 		}
-		plan.source, answers = upload.Source, upload.Answers.ByProblem
+		plan.source, answers = content.Source, content.Answers.ByProblem
 	}
 	for _, ps := range state.Problems {
 		answer := answers[ps.ProblemID]
 		switch {
-		case ps.Result != nil || gaveUp(ps, w.cfg.Grader.MaxCallsPerProblem):
+		case ps.Result != nil || ps.GaveUp:
 			// do nothing
 		case answer == "":
 			plan.unanswered = append(plan.unanswered, ps.ProblemID)
@@ -219,8 +213,8 @@ func (w *Worker) planGrading(assignment *db.Assignment) (*gradingPlan, error) {
 }
 
 // startState is the state that grading begins with at now. It fixes which
-// submission is graded (0: none was made), what each problem is worth, and the
-// return time, delay after the deadline.
+// submission is graded (0: none was made), and the return time, delay after the
+// deadline.
 func startState(a *db.Assignment, submissionID int64, now time.Time, delay time.Duration) *db.AssignmentGradingState {
 	state := &db.AssignmentGradingState{
 		GradedSubmissionID: submissionID,
@@ -228,7 +222,7 @@ func startState(a *db.Assignment, submissionID int64, now time.Time, delay time.
 		ScheduledReturnAt:  a.Due.Add(delay).Truncate(time.Minute),
 	}
 	for _, p := range a.Problems {
-		state.Problems = append(state.Problems, &db.ProblemGradingState{ProblemID: p.ID, MaxPoints: p.Points})
+		state.Problems = append(state.Problems, &db.ProblemGradingState{ProblemID: p.ID})
 	}
 	return state
 }
@@ -292,10 +286,10 @@ func (w *Worker) gradeProblem(ctx context.Context, client Client, plan *gradingP
 	}
 	calls := state.Problem(p.ID).LLMCallCount
 	if errors.Is(gradingErr, errFinal) || calls >= maxCalls {
-		w.log.Printf("grader: %s: problem %s needs attention, not retrying after %d calls: %v", key, p.ID, calls, gradingErr)
-		return w.db.SaveProblemError(key, p.ID, gradingErr.Error(), maxCalls)
+		w.log.Printf("grader: %s: problem %s needs attention, gave up after %d calls: %v (to retry, stop the server and run \"lonemark retry-grading %s\")", key, p.ID, calls, gradingErr, key)
+		return w.db.SaveProblemError(key, p.ID, gradingErr.Error(), true)
 	}
-	return errors.Join(fmt.Errorf("problem %s: %w", p.ID, gradingErr), w.db.SaveProblemError(key, p.ID, gradingErr.Error(), 0))
+	return errors.Join(fmt.Errorf("problem %s: %w", p.ID, gradingErr), w.db.SaveProblemError(key, p.ID, gradingErr.Error(), false))
 }
 
 // gradeAnswer has the LLM grade one answer of a plan. Invalid output is sent
@@ -329,24 +323,24 @@ func (w *Worker) gradeAnswer(ctx context.Context, client Client, plan *gradingPl
 // through it. The call is counted in the database before it's made, so neither
 // retries nor restarts reset the count. Calls the provider rejected are free
 // and don't count.
-func (w *Worker) callLLM(ctx context.Context, client Client, key, problemID string, req Request) (Reply, error) {
+func (w *Worker) callLLM(ctx context.Context, client Client, assignmentKey, problemID string, req Request) (Reply, error) {
 	if err := ctx.Err(); err != nil {
 		return Reply{}, err
 	}
 	maxCalls := w.cfg.Grader.MaxCallsPerProblem
-	callNumber, err := w.db.StartLLMCall(key, problemID, maxCalls)
+	callNumber, err := w.db.StartLLMCall(assignmentKey, problemID, maxCalls)
+	if errors.Is(err, db.ErrLLMCallLimit) {
+		return Reply{}, fmt.Errorf("%w: all %d calls used", errFinal, maxCalls)
+	}
 	if err != nil {
 		return Reply{}, err // a call that can't be counted isn't made
 	}
-	if callNumber == 0 {
-		return Reply{}, fmt.Errorf("%w: all %d calls used", errFinal, maxCalls)
-	}
 	reply, err := client.Complete(ctx, req)
-	w.logCall(key, problemID, callNumber, reply, err)
+	w.logCall(assignmentKey, problemID, callNumber, reply, err)
 
-	callsUsed := 1 + reply.ExtraCalls
+	delta := reply.ExtraCalls
 	if errors.Is(err, errRejected) {
-		callsUsed--
+		delta--
 	}
-	return reply, errors.Join(err, w.db.FinishLLMCall(key, problemID, callsUsed))
+	return reply, errors.Join(err, w.db.AdjustLLMCallCount(assignmentKey, problemID, delta))
 }

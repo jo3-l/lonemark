@@ -1,21 +1,7 @@
-// Package db is lonemark's data store, which is split across
+// Package db is lonemark's data store, split across
 //   - a content directory containing courses and assignments, which may be
 //     edited by hand, and
 //   - a SQLite database recording submissions, grading states, and results.
-//
-// Nothing else reads or writes either. The entity types are in model.go.
-//
-// The content directory is loaded as a whole, validated, and reloaded when it
-// changes (content.go):
-//
-//	grader.md
-//	courses/<course>/course.toml, grader.md (optional)
-//	courses/<course>/<assignment>/assignment.toml (+ figures)
-//	adhoc/<assignment>/assignment.toml (+ figures)
-//
-// The SQLite database (submissions.go, grading.go) has its schema in
-// migrations/ (applied by migrations.go). Its records refer to an assignment
-// by its key, and to a problem by its id, so those have to stay the same.
 package db
 
 import (
@@ -45,9 +31,8 @@ type DB struct {
 }
 
 // Open returns the database made of the content in contentDir and the SQLite
-// file at path, which must exist (see CreateSQLiteDB). It returns a *VersionError if
-// the file's schema version isn't the current one. Content isn't read until
-// it's used.
+// file at path. It returns a *VersionError if the file's schema version isn't
+// the current one. Content isn't read until it's used.
 func Open(contentDir, path string) (*DB, error) {
 	conn, err := openSQLite(path, true)
 	if err != nil {
@@ -68,8 +53,8 @@ func Open(contentDir, path string) (*DB, error) {
 
 func (d *DB) Close() error { return d.conn.Close() }
 
-// CreateSQLiteDB makes a new SQLite database at path, unless there's already a
-// file there. It reports whether it did.
+// CreateSQLiteDB makes a new SQLite database at path unless there's already a
+// file there, returning whether a new database was created.
 func CreateSQLiteDB(path string) (bool, error) {
 	f, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL, 0o600)
 	if errors.Is(err, fs.ErrExist) {
