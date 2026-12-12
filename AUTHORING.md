@@ -166,12 +166,15 @@ The downloaded template is generated from the TOML:
 ]
 ```
 
-The `#problem[...][...]` blocks are how uploads are cut into answers, so
-**editing a statement (or `bonus`, or a problem's id) after students have
-downloaded the template breaks their uploads.** They would need to re-download
-and copy their answers over. See [Editing after submissions](#editing-after-submissions).
+An answer runs from the first `#solution[` after its `#problem[id]` to the next
+problem. The `#problem[id]`s are how the answers are found, so **changing a
+problem's id or `bonus`, or adding a problem, after students have downloaded the
+template breaks their uploads.** They would need to re-download and copy their
+answers over. Editing a statement doesn't break uploads.
+See [Editing after submissions](#editing-after-submissions).
 Students may add anything (imports, `#let`s, lemmas) before the first
-problem, and anything between problems.
+problem, and anything after a `#solution[...]`. Anything they add between a
+`#problem` and its `#solution` is ignored.
 
 ## Editing after submissions
 

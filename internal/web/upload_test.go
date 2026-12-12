@@ -43,6 +43,15 @@ func TestReadUpload(t *testing.T) {
 	if up.Source != "src" || !slices.Equal(names, []string{"fig.PNG", "tree.svg"}) || string(up.Files["fig.PNG"]) != "png" {
 		t.Errorf("got %+v", up)
 	}
+
+	up, err = read(uploadFile{"hw.typ", "a\r\nb\r\n"}, uploadFile{"fig.png", "\r\n"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if up.Source != "a\nb\n" || string(up.Files["fig.png"]) != "\r\n" {
+		t.Errorf("only the .typ's line endings should be normalized, got %+v", up)
+	}
+
 	big := strings.Repeat("x", maxSource)
 	if _, err := read(uploadFile{"hw.typ", big}); err != nil {
 		t.Errorf(".typ at the limit: %v", err)

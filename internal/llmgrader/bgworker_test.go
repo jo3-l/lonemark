@@ -134,7 +134,7 @@ func (wt *workerTest) submit(answer string, at time.Time) db.Submission {
 	wt.t.Helper()
 	a := wt.assignment()
 	src := strings.Replace(answerfile.Template(a), answerfile.EmptySolution, answer, 1)
-	answers, err := answerfile.ExtractAnswers(a, src)
+	answers, err := answerfile.Cut(a, src)
 	if err != nil {
 		wt.t.Fatal(err)
 	}
@@ -178,9 +178,9 @@ statement = "And this."
 bonus = true
 `)
 	g.cfg.GradeDelay = config.Duration{Duration: time.Hour}
-	g.submit("", due.Add(-time.Hour))
+	g.submit("#solution[]", due.Add(-time.Hour))
 	onTime := g.submit("#solution[ My proof. ]", due)
-	g.submit("", due.Add(time.Second)) // late: must be ignored
+	g.submit("#solution[]", due.Add(time.Second)) // late: must be ignored
 
 	// Before the deadline: nothing graded, next run at the deadline.
 	g.now = due.Add(-time.Minute)

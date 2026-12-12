@@ -103,7 +103,7 @@ func (s *Server) checkUpload(r *http.Request, a *db.Assignment, now time.Time) (
 	if err != nil {
 		return nil, capitalize(err)
 	}
-	up.Answers, err = answerfile.ExtractAnswers(a, up.Source)
+	up.Answers, err = answerfile.Cut(a, up.Source)
 	if err != nil {
 		return nil, capitalize(err)
 	}
@@ -153,7 +153,9 @@ func readUpload(headers []*multipart.FileHeader) (*db.Upload, error) {
 			return nil, fmt.Errorf("could not read %s: %v", name, err)
 		}
 		if ext == ".typ" {
-			typ, up.Source = name, string(b)
+			// The grader quotes answers, and its quotes must match them exactly. It
+			// writes "\n", so a "\r\n" in an answer would break quotes that span lines.
+			typ, up.Source = name, strings.ReplaceAll(string(b), "\r\n", "\n")
 		} else {
 			up.Files[name] = b
 		}

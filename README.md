@@ -81,8 +81,8 @@ internal/
                  and a SQLite database (submissions and their answers, grading
                  states and results). Nothing else touches either.
   answerfile/    the file students download, fill in and hand in: the
-                 generated template (template.go) and extracting the answers
-                 from a filled-in copy (extract.go). No file I/O.
+                 generated template, and cutting a filled-in copy back into
+                 answers. No file I/O.
   typsthtml/     compiling to HTML: jobs are a source plus files (data); workdirs
                  and the cache are internal
   typstcommon/   the built-in copy of typst-common, less what assignments don't use
