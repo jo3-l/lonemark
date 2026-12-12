@@ -98,8 +98,8 @@ const requestTimeout = 15 * time.Minute
 
 // NewClient builds the client for the provider named in the config.
 func NewClient(c config.GraderConfig) (Client, error) {
-	if c.MaxTokens == 0 {
-		c.MaxTokens = 16000
+	if c.MaxTokensPerCall == 0 {
+		c.MaxTokensPerCall = 16000
 	}
 	switch c.Provider {
 	case "anthropic":
@@ -151,7 +151,7 @@ var anthropicFallbackModels = map[string]bool{
 func (c *anthropicClient) Complete(ctx context.Context, r Request) (Reply, error) {
 	params := anthropic.BetaMessageNewParams{
 		Model:        anthropic.Model(c.cfg.Model),
-		MaxTokens:    int64(c.cfg.MaxTokens),
+		MaxTokens:    int64(c.cfg.MaxTokensPerCall),
 		System:       []anthropic.BetaTextBlockParam{{Text: r.System}},
 		OutputConfig: anthropic.BetaOutputConfigParam{Effort: anthropic.BetaOutputConfigEffort(c.cfg.Effort)},
 	}
@@ -195,7 +195,7 @@ func (c *anthropicClient) Complete(ctx context.Context, r Request) (Reply, error
 		}
 		return reply, fmt.Errorf("%w: %s", errFinal, err)
 	case anthropic.BetaStopReasonMaxTokens:
-		return reply, fmt.Errorf("%w: response hit max_tokens (%d); raise [grader] max_tokens", errFinal, c.cfg.MaxTokens)
+		return reply, fmt.Errorf("%w: response hit the token limit (%d); raise [grader] max_tokens_per_call", errFinal, c.cfg.MaxTokensPerCall)
 	}
 	return reply, nil
 }
@@ -228,7 +228,7 @@ type openaiClient struct {
 func (c *openaiClient) Complete(ctx context.Context, r Request) (Reply, error) {
 	params := openai.ChatCompletionNewParams{
 		Model:               shared.ChatModel(c.cfg.Model),
-		MaxCompletionTokens: openai.Int(int64(c.cfg.MaxTokens)),
+		MaxCompletionTokens: openai.Int(int64(c.cfg.MaxTokensPerCall)),
 		ReasoningEffort:     shared.ReasoningEffort(c.cfg.Effort),
 		Messages:            []openai.ChatCompletionMessageParamUnion{openai.SystemMessage(r.System)},
 	}
@@ -259,7 +259,7 @@ func (c *openaiClient) Complete(ctx context.Context, r Request) (Reply, error) {
 	reply.Text = ch.Message.Content
 	switch ch.FinishReason {
 	case "length":
-		return reply, fmt.Errorf("%w: response hit the token limit (%d); raise [grader] max_tokens", errFinal, c.cfg.MaxTokens)
+		return reply, fmt.Errorf("%w: response hit the token limit (%d); raise [grader] max_tokens_per_call", errFinal, c.cfg.MaxTokensPerCall)
 	case "content_filter":
 		return reply, fmt.Errorf("%w: model declined to grade (content filter)", errFinal)
 	}

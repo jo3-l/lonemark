@@ -161,8 +161,9 @@ type ProblemGradingState struct {
 	// been billed, including one in progress.
 	LLMCallCount     int
 	LastGradingError string // "" if the last attempt didn't fail
-	// GaveUpAtCallLimit is the max_calls in effect when grading the problem
-	// was given up; 0 if it wasn't. Grading resumes once max_calls is higher.
+	// GaveUpAtCallLimit is the max_calls_per_problem in effect when grading
+	// the problem was given up; 0 if it wasn't. Grading resumes once
+	// max_calls_per_problem is higher.
 	GaveUpAtCallLimit int
 
 	Result *ProblemResult // nil until the problem is graded

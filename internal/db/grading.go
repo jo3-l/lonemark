@@ -131,7 +131,7 @@ func (d *DB) FinishLLMCall(key, problemID string, callsUsed int) error {
 }
 
 // SaveProblemError records why the last attempt to grade a problem failed.
-// gaveUpAtCallLimit is the max_calls in effect if grading it is given up, else 0.
+// gaveUpAtCallLimit is the max_calls_per_problem in effect if grading it is given up, else 0.
 func (d *DB) SaveProblemError(key, problemID, msg string, gaveUpAtCallLimit int) error {
 	return d.updateProblem(key, problemID, `UPDATE problem_grading_state
 		SET last_grading_error = ?, gave_up_at_call_limit = ? WHERE assignment_id = ? AND problem_id = ?`,

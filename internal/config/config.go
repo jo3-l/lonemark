@@ -1,6 +1,5 @@
-// Package config reads lonemark.toml: the settings of a deployment (the
-// typst binary and library, the LLM and its credentials, and default grading
-// delays), managed by whoever runs lonemark.
+// Package config reads lonemark.toml, which contains the settings of a deployment:
+// the typst binary and library, LLM credentials, and default grading delays.
 package config
 
 import (
@@ -17,12 +16,11 @@ import (
 	"github.com/jo3-l/lonemark/internal/tomlx"
 )
 
-// Config is lonemark.toml.
 type Config struct {
-	TypstCommon string       `toml:"typst_common"` // directory, absolute once loaded; "" for the built-in copy
-	Typst       string       `toml:"typst"`        // typst binary
-	GradeDelay  Duration     `toml:"grade_delay"`  // deadline -> return, for every assignment
-	GradeJitter Duration     `toml:"grade_jitter"` // + uniform random [0, jitter]
+	TypstCommon string       `toml:"typst_common"`
+	Typst       string       `toml:"typst"`
+	GradeDelay  Duration     `toml:"grade_delay"`
+	GradeJitter Duration     `toml:"grade_jitter"`
 	Grader      GraderConfig `toml:"grader"`
 }
 
@@ -31,7 +29,7 @@ func defaultConfig() *Config {
 		Typst:       "typst",
 		GradeDelay:  Duration{24 * time.Hour},
 		GradeJitter: Duration{12 * time.Hour},
-		Grader:      GraderConfig{MaxCalls: 3},
+		Grader:      GraderConfig{MaxCallsPerProblem: 3},
 	}
 }
 
@@ -40,10 +38,9 @@ func defaultConfig() *Config {
 //go:embed default.toml
 var defaultFile []byte
 
-// Create writes the default config file at path, unless there's already a
-// file there. It reports whether it did.
+// Create writes the default config file at path unless there's already a
+// file there, and returns whether the file was written to.
 func Create(path string) (bool, error) {
-	// Private: it may hold an API key.
 	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if errors.Is(err, fs.ErrExist) {
 		return false, nil
@@ -58,15 +55,14 @@ func Create(path string) (bool, error) {
 	return true, nil
 }
 
-// Load reads the config file at path. A relative typst_common is resolved
-// against the file's directory.
+// Load reads and validates the config file at path.
 func Load(path string) (*Config, error) {
 	cfg := defaultConfig()
 	if err := tomlx.DecodeFileStrict(path, cfg); err != nil {
 		return nil, err
 	}
-	if cfg.Grader.MaxCalls < 1 {
-		return nil, fmt.Errorf("%s: [grader] max_calls must be at least 1", path)
+	if cfg.Grader.MaxCallsPerProblem < 1 {
+		return nil, fmt.Errorf("%s: [grader] max_calls_per_problem must be at least 1", path)
 	}
 	if cfg.TypstCommon == "" {
 		return cfg, nil
@@ -86,17 +82,16 @@ func Load(path string) (*Config, error) {
 
 // GraderConfig selects the LLM used for grading.
 type GraderConfig struct {
-	Provider  string `toml:"provider"` // "anthropic", "openai" or "fake"
-	Model     string `toml:"model"`
-	BaseURL   string `toml:"base_url"`
-	APIKey    string `toml:"api_key"`
-	MaxTokens int    `toml:"max_tokens"`
-	MaxCalls  int    `toml:"max_calls"` // per problem, over all retries; at least 1
-	Effort    string `toml:"effort"`    // anthropic: output_config.effort; openai: reasoning_effort
+	Provider           string `toml:"provider"` // "anthropic", "openai" or "fake"
+	Model              string `toml:"model"`
+	BaseURL            string `toml:"base_url"`
+	APIKey             string `toml:"api_key"`
+	MaxTokensPerCall   int    `toml:"max_tokens_per_call"`
+	MaxCallsPerProblem int    `toml:"max_calls_per_problem"` // per problem, over all retries; at least 1
+	Effort             string `toml:"effort"`                // anthropic: output_config.effort; openai: reasoning_effort
 }
 
-// Duration is a time.Duration that parses from text like "24h" or "2d", e.g.
-// in TOML.
+// Duration is a time.Duration that parses from text like "24h" or "2d".
 type Duration struct{ time.Duration }
 
 func (d *Duration) UnmarshalText(b []byte) error {

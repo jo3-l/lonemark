@@ -7,15 +7,15 @@ import (
 	"testing"
 )
 
-func TestMaxCalls(t *testing.T) {
+func TestMaxCallsPerProblem(t *testing.T) {
 	tests := []struct {
 		grader string
 		want   int // 0: an error
 	}{
 		{"", 3},
 		{"[grader]\nprovider = \"fake\"", 3},
-		{"[grader]\nmax_calls = 5", 5},
-		{"[grader]\nmax_calls = 0", 0},
+		{"[grader]\nmax_calls_per_problem = 5", 5},
+		{"[grader]\nmax_calls_per_problem = 0", 0},
 	}
 	for _, tc := range tests {
 		dir := t.TempDir()
@@ -24,11 +24,11 @@ func TestMaxCalls(t *testing.T) {
 		os.WriteFile(path, []byte("typst_common = \".\"\n"+tc.grader), 0o644)
 		cfg, err := Load(path)
 		if tc.want == 0 {
-			if err == nil || !strings.Contains(err.Error(), "max_calls") {
-				t.Errorf("%q: error = %v, want one about max_calls", tc.grader, err)
+			if err == nil || !strings.Contains(err.Error(), "max_calls_per_problem") {
+				t.Errorf("%q: error = %v, want one about max_calls_per_problem", tc.grader, err)
 			}
-		} else if err != nil || cfg.Grader.MaxCalls != tc.want {
-			t.Errorf("%q: got %+v, %v; want max_calls %d", tc.grader, cfg, err, tc.want)
+		} else if err != nil || cfg.Grader.MaxCallsPerProblem != tc.want {
+			t.Errorf("%q: got %+v, %v; want max_calls_per_problem %d", tc.grader, cfg, err, tc.want)
 		}
 	}
 }

@@ -64,7 +64,7 @@ func newWorkerTest(t *testing.T, llm *fakeLLM, problems string) *workerTest {
 	dir := t.TempDir()
 	wt := &workerTest{
 		t: t, contentDir: filepath.Join(dir, "content"), llm: llm, now: due,
-		cfg: &config.Config{Grader: config.GraderConfig{MaxCalls: 3}},
+		cfg: &config.Config{Grader: config.GraderConfig{MaxCallsPerProblem: 3}},
 	}
 	wt.write("grader.md", "Grade.")
 	wt.write("courses/c/course.toml", `name = "Course"`)
@@ -219,7 +219,7 @@ bonus = true
 	}
 }
 
-// However grading fails, a problem gets at most max_calls calls.
+// However grading fails, a problem gets at most max_calls_per_problem calls.
 func TestCallCap(t *testing.T) {
 	tests := []struct {
 		name  string
@@ -250,7 +250,7 @@ func TestCallCap(t *testing.T) {
 
 			// Raising the cap resumes grading.
 			wt.llm.fail, wt.llm.text, wt.llm.err = false, "", nil
-			wt.cfg.Grader.MaxCalls = 4
+			wt.cfg.Grader.MaxCallsPerProblem = 4
 			wt.restart(wt.db)
 			wt.run()
 			if st := wt.state(); !st.Complete() || st.NeedsAttention() || wt.llm.calls != tc.calls+1 {

@@ -1,7 +1,10 @@
-# typst = "typst"                      # the typst binary
-# typst_common = "../typst-common"     # specify a custom typst_common folder
-# grade_delay = "24h"                  # deadline -> return (units: m, h, d; e.g. "1d12h")
-# grade_jitter = "12h"                 # + uniform random [0, jitter]
+typst = "typst"                        # path to typst binary
+typst_common = ""                      # path to a custom typst_common folder; "" uses the built-in copy
+
+# Grades are returned grade_delay after the deadline, plus a random extra wait
+# of up to grade_jitter. Units: m, h, d (e.g. "1d12h").
+grade_delay = "24h"
+grade_jitter = "12h"
 
 # Submissions wait ungraded until you choose who grades them. Use "anthropic",
 # "openai" (any OpenAI-compatible API) or "fake" (placeholder feedback, to try
@@ -11,5 +14,5 @@
 # model = "claude-opus-5-5"
 # api_key = "sk-..."
 # effort = "high"
-# max_tokens = 16000                   # output limit per call, including thinking
-# max_calls = 3                        # LLM calls per problem, over all retries
+# max_tokens_per_call = 16000          # output limit per call, including thinking
+# max_calls_per_problem = 3            # LLM calls per problem, over all retries

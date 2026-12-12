@@ -122,7 +122,7 @@ func TestEditedAfterSubmitting(t *testing.T) {
 	now = due.Add(time.Minute)
 	expect("closed", append(answer, "Edited statement"), bad)
 
-	cfg := &config.Config{Grader: config.GraderConfig{Provider: "fake", MaxCalls: 3}}
+	cfg := &config.Config{Grader: config.GraderConfig{Provider: "fake", MaxCallsPerProblem: 3}}
 	g := llmgrader.NewWorker(d, cfg, logger, io.Discard)
 	g.Now = clock
 	if next, _ := g.GradeDueAssignments(context.Background(), 0); !next.IsZero() {

@@ -45,12 +45,12 @@ model = "claude-opus-5-5"
 base_url = ""                       # e.g. "http://localhost:11434/v1" for Ollama (openai provider)
 api_key = "sk-..."
 effort = "high"                     # optional; anthropic: low|medium|high|xhigh|max, openai: reasoning_effort
-max_tokens = 16000                  # optional; output limit per call, including thinking
-max_calls = 3                       # optional; LLM calls per problem, over all retries
+max_tokens_per_call = 16000         # optional; output limit per call, including thinking
+max_calls_per_problem = 3           # optional; LLM calls per problem, over all retries
 ```
 
-`max_calls` and `max_tokens` cap what grading can cost: at most
-`max_calls * max_tokens` output tokens per answered problem, however often
+`max_calls_per_problem` and `max_tokens_per_call` cap what grading can cost: at most
+`max_calls_per_problem * max_tokens_per_call` output tokens per answered problem, however often
 grading is retried or the server restarted. See [Grading and state](#grading-and-state)
 for what happens at the cap.
 
@@ -201,15 +201,15 @@ pays for) every problem again. Changing `due` after the deadline has passed has
 no effect on an assignment that is already being graded.
 
 A failed grading is retried after 10 minutes, then less and less often, up to
-every 2 hours. Each problem gets at most `max_calls` LLM calls in total
+every 2 hours. Each problem gets at most `max_calls_per_problem` LLM calls in total
 (`problem_grading_state.llm_call_count`). Requests the provider rejects without
 running the model, such as rate limits and outages, are free and don't count.
 Every call is logged in `logs/llm.jsonl`, with its tokens, error and reply.
 
 Grading a problem is given up when its calls run out, or at once if the reply
-hits `max_tokens` or the model refuses, since a retry would fail the same way.
+hits `max_tokens_per_call` or the model refuses, since a retry would fail the same way.
 The site then shows "Grading needs attention", and the server log says why.
 Problems already graded are kept. To resume, fix the cause (e.g. raise
-`max_tokens`), raise `max_calls`, and restart the server.
+`max_tokens_per_call`), raise `max_calls_per_problem`, and restart the server.
 
 Uploads are limited to a 200 KB `.typ`, since all of it is sent with every call.

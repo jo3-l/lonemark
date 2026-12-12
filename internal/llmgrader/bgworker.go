@@ -87,7 +87,7 @@ func (w *Worker) Run(ctx context.Context) {
 
 // GradeDueAssignments grades every assignment that is past due and not
 // completely graded, and returns when to run next (zero: nothing pending).
-// Problems it gave up on are left alone until max_calls is raised.
+// Problems it gave up on are left alone until max_calls_per_problem is raised.
 //
 // lastRetryDelay is the retryDelay returned by the run before: how long to
 // wait before retrying what failed, or 0 if nothing did.
@@ -107,7 +107,7 @@ func (w *Worker) GradeDueAssignments(ctx context.Context, lastRetryDelay time.Du
 		switch {
 		case err != nil:
 			w.log.Printf("grader: %v", err)
-		case state != nil && !canProgress(state, w.cfg.Grader.MaxCalls):
+		case state != nil && !canProgress(state, w.cfg.Grader.MaxCallsPerProblem):
 			// do nothing
 		case w.Now().Before(assignment.Due):
 			updateNextRun(assignment.Due)
@@ -136,7 +136,7 @@ func canProgress(state *db.AssignmentGradingState, maxCalls int) bool {
 	})
 }
 
-// gaveUp reports whether grading ps was given up, and max_calls hasn't been
+// gaveUp reports whether grading ps was given up, and max_calls_per_problem hasn't been
 // raised since.
 func gaveUp(ps *db.ProblemGradingState, maxCalls int) bool {
 	return ps.GaveUpAtCallLimit > 0 && ps.GaveUpAtCallLimit >= maxCalls
@@ -203,7 +203,7 @@ func (w *Worker) planGrading(assignment *db.Assignment) (*gradingPlan, error) {
 	for _, ps := range state.Problems {
 		answer := answers[ps.ProblemID]
 		switch {
-		case ps.Result != nil || gaveUp(ps, w.cfg.Grader.MaxCalls):
+		case ps.Result != nil || gaveUp(ps, w.cfg.Grader.MaxCallsPerProblem):
 			// do nothing
 		case answer == "":
 			plan.unanswered = append(plan.unanswered, ps.ProblemID)
@@ -280,7 +280,7 @@ func (w *Worker) execute(ctx context.Context, plan *gradingPlan) error {
 // gradeProblem grades one answer and saves the outcome: the result, or why it
 // failed. It returns an error if retrying may help.
 func (w *Worker) gradeProblem(ctx context.Context, client Client, plan *gradingPlan, todo answerToGrade) error {
-	key, p, maxCalls := plan.assignment.Key(), todo.problem, w.cfg.Grader.MaxCalls
+	key, p, maxCalls := plan.assignment.Key(), todo.problem, w.cfg.Grader.MaxCallsPerProblem
 	feedback, gradingErr := w.gradeAnswer(ctx, client, plan, todo)
 	if gradingErr == nil {
 		return w.db.SaveProblemResult(key, p.ID, feedback.Result(p.Points))
@@ -325,7 +325,7 @@ func (w *Worker) gradeAnswer(ctx context.Context, client Client, plan *gradingPl
 }
 
 // callLLM makes one LLM call for a problem, unless it has used up its
-// max_calls. This is what caps the cost of grading, so every call must go
+// max_calls_per_problem. This is what caps the cost of grading, so every call must go
 // through it. The call is counted in the database before it's made, so neither
 // retries nor restarts reset the count. Calls the provider rejected are free
 // and don't count.
@@ -333,7 +333,7 @@ func (w *Worker) callLLM(ctx context.Context, client Client, key, problemID stri
 	if err := ctx.Err(); err != nil {
 		return Reply{}, err
 	}
-	maxCalls := w.cfg.Grader.MaxCalls
+	maxCalls := w.cfg.Grader.MaxCallsPerProblem
 	callNumber, err := w.db.StartLLMCall(key, problemID, maxCalls)
 	if err != nil {
 		return Reply{}, err // a call that can't be counted isn't made
