@@ -33,7 +33,7 @@ func (p progress) Scored() bool { return p.Status == returned || p.Missed }
 
 // progress reads where an assignment stands.
 func (s *Server) progress(a *db.Assignment) progress {
-	subs, err := s.db.Submissions(a.Key())
+	latest, err := s.db.LatestSubmission(a.Key())
 	if err != nil {
 		s.log.Printf("%s: %v", a.Key(), err)
 	}
@@ -41,22 +41,16 @@ func (s *Server) progress(a *db.Assignment) progress {
 	if err != nil {
 		s.log.Printf("%s: %v", a.Key(), err)
 	}
-	return progressOf(a, subs, st, s.Now())
+	return progressOf(a, latest, st, s.Now())
 }
 
-// shownSubmission is the submission that a's page is about at now, or nil:
-// the latest one, and once grading starts the graded one.
-func shownSubmission(a *db.Assignment, subs []db.Submission, st *db.AssignmentGradingState, now time.Time) *db.Submission {
-	if st == nil || now.Before(a.Due) {
-		return db.LatestSubmission(subs, a.Due)
+// progressOf is where a stands at now, given its latest submission (nil if
+// nothing was submitted) and grading state (nil if grading hasn't started).
+func progressOf(a *db.Assignment, latest *db.Submission, st *db.AssignmentGradingState, now time.Time) progress {
+	p := progress{Assignment: a, Submission: latest}
+	if st != nil && !now.Before(a.Due) {
+		p.Submission = st.GradedSubmission
 	}
-	return db.FindSubmission(subs, st.GradedSubmissionID)
-}
-
-// progressOf is where a stands at now, given its submissions (oldest first)
-// and grading state (nil if grading hasn't started).
-func progressOf(a *db.Assignment, subs []db.Submission, st *db.AssignmentGradingState, now time.Time) progress {
-	p := progress{Assignment: a, Submission: shownSubmission(a, subs, st, now)}
 	p.Points, p.Bonus = a.TotalPoints()
 	if now.Before(a.Due) {
 		p.Status = open

@@ -66,16 +66,21 @@ func templateZip(name string, a *db.Assignment) ([]byte, error) {
 // maxUploadBytes limits all the files of an upload together.
 const maxUploadBytes = 50 << 20 // 50 MB
 
-// submit accepts an upload if it's before the deadline, every problem block
-// is intact, and it compiles.
+// submit accepts an upload if every problem block is intact, it compiles, and
+// the deadline hasn't passed by the time that's checked.
 func (s *Server) submit(w http.ResponseWriter, r *http.Request) {
 	a := s.lookupAssignment(w, r)
 	if a == nil {
 		return
 	}
-	now := s.Now()
 	r.Body = http.MaxBytesReader(w, r.Body, maxUploadBytes)
-	up, err := s.checkUpload(r, a, now)
+	up, err := s.checkUpload(r, a, s.Now())
+	// Receiving and compiling the upload takes time. If the deadline passed
+	// meanwhile, grading may have started without this submission.
+	now := s.Now()
+	if err == nil && !now.Before(a.Due) {
+		err = errors.New("The deadline passed before your upload was received and checked, so it wasn't submitted.")
+	}
 	if err == nil {
 		_, err = s.db.SaveSubmission(a.Key(), up, now)
 	}

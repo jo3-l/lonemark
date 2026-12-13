@@ -98,16 +98,13 @@ const requestTimeout = 15 * time.Minute
 
 // NewClient builds the client for the provider named in the config.
 func NewClient(c config.GraderConfig) (Client, error) {
-	if c.MaxTokensPerCall == 0 {
-		c.MaxTokensPerCall = 16000
-	}
 	switch c.Provider {
 	case "anthropic":
 		if c.APIKey == "" {
 			return nil, fmt.Errorf("[grader] api_key is required for provider anthropic")
 		}
 		if c.Model == "" {
-			c.Model = "claude-opus-5-5"
+			return nil, fmt.Errorf("[grader] model is required for provider anthropic")
 		}
 		opts := []aoption.RequestOption{aoption.WithAPIKey(c.APIKey),
 			aoption.WithRequestTimeout(requestTimeout), aoption.WithMaxRetries(0)}
@@ -201,9 +198,10 @@ func (c *anthropicClient) Complete(ctx context.Context, r Request) (Reply, error
 }
 
 // anthropicUsage totals the usage of a request, and counts the model calls
-// after the first. With fallbacks, the top-level usage covers only the last
-// model tried; Iterations has all of them.
+// after the first.
 func anthropicUsage(u anthropic.BetaUsage) (total Usage, extraCalls int) {
+	// With fallbacks, the top-level usage covers only the last model tried;
+	// Iterations has all of them.
 	for _, it := range u.Iterations {
 		total.Add(Usage{
 			InputTokens: it.InputTokens, OutputTokens: it.OutputTokens,

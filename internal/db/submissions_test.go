@@ -18,15 +18,16 @@ func TestSubmissions(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	subs, err := d.Submissions("c/a")
-	if err != nil || len(subs) != 2 || subs[1] != second || !subs[0].SubmittedAt.Equal(t0) {
-		t.Fatalf("submissions %+v, %v", subs, err)
+	latest, err := d.LatestSubmission("c/a") // by time, not by ID
+	if err != nil || latest == nil || *latest != second {
+		t.Fatalf("latest submission %+v, %v; want %+v", latest, err, second)
 	}
 	got, err := d.SubmissionContent(second.ID)
 	if err != nil || !reflect.DeepEqual(got, up) {
 		t.Fatalf("upload %+v, %v", got, err)
 	}
-	if subs, err := d.Submissions("c/none"); err != nil || subs != nil {
-		t.Fatalf("no submissions: %+v, %v", subs, err)
+	latest, err = d.LatestSubmission("c/none")
+	if err != nil || latest != nil {
+		t.Fatalf("no submissions: %+v, %v", latest, err)
 	}
 }

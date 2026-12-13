@@ -54,7 +54,7 @@ func TestPromptCaching(t *testing.T) {
 				io.WriteString(w, tc.reply)
 			}))
 			defer srv.Close()
-			c, err := NewClient(config.GraderConfig{Provider: tc.provider, Model: "test", APIKey: "test", BaseURL: srv.URL})
+			c, err := NewClient(config.GraderConfig{Provider: tc.provider, Model: "test", APIKey: "test", BaseURL: srv.URL, MaxTokensPerCall: 16000})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -99,6 +99,15 @@ func TestPromptCaching(t *testing.T) {
 	}
 }
 
+func TestModelRequired(t *testing.T) {
+	for _, provider := range []string{"anthropic", "openai"} {
+		_, err := NewClient(config.GraderConfig{Provider: provider, APIKey: "test"})
+		if err == nil || !strings.Contains(err.Error(), "model is required") {
+			t.Errorf("%s: error = %v, want one about the model", provider, err)
+		}
+	}
+}
+
 // Every Complete must send exactly one request, and say whether a failure
 // was free, may have been billed, or would repeat.
 func TestClientErrors(t *testing.T) {
@@ -139,7 +148,7 @@ func TestClientErrors(t *testing.T) {
 				io.WriteString(w, tc.body)
 			}))
 			defer srv.Close()
-			c, err := NewClient(config.GraderConfig{Provider: tc.provider, Model: "test", APIKey: "test", BaseURL: srv.URL})
+			c, err := NewClient(config.GraderConfig{Provider: tc.provider, Model: "test", APIKey: "test", BaseURL: srv.URL, MaxTokensPerCall: 16000})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -160,7 +169,7 @@ func TestClientErrors(t *testing.T) {
 	srv := httptest.NewServer(nil)
 	srv.Close()
 	for _, provider := range []string{"anthropic", "openai"} {
-		c, _ := NewClient(config.GraderConfig{Provider: provider, Model: "test", APIKey: "test", BaseURL: srv.URL})
+		c, _ := NewClient(config.GraderConfig{Provider: provider, Model: "test", APIKey: "test", BaseURL: srv.URL, MaxTokensPerCall: 16000})
 		if _, err := c.Complete(context.Background(), Request{Messages: []Message{{"user", "hi"}}}); !errors.Is(err, errRejected) {
 			t.Errorf("%s: connection refused: %v, want errRejected", provider, err)
 		}

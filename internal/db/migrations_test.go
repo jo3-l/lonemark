@@ -54,8 +54,9 @@ func TestMigrate(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer d.Close()
-	if subs, err := d.Submissions("c/a"); err != nil || len(subs) != 1 {
-		t.Errorf("backup has submissions %v, %v", subs, err)
+	latest, err := d.LatestSubmission("c/a")
+	if err != nil || latest == nil {
+		t.Errorf("backup has the latest submission %v, %v", latest, err)
 	}
 }
 

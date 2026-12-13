@@ -6,6 +6,7 @@ import (
 	"encoding/json/v2"
 	"fmt"
 	"math"
+	"slices"
 	"strings"
 
 	"github.com/jo3-l/lonemark/internal/db"
@@ -137,7 +138,8 @@ func parseFeedback(text string) (*Feedback, error) {
 	}
 	dec := jsontext.NewDecoder(strings.NewReader(text[start : end+1]))
 	var fb Feedback
-	if err := json.UnmarshalDecode(dec, &fb, json.RejectUnknownMembers(true)); err != nil {
+	err := json.UnmarshalDecode(dec, &fb, json.RejectUnknownMembers(true))
+	if err != nil {
 		return nil, fmt.Errorf("JSON: %v", err)
 	}
 	if strings.TrimSpace(fb.Summary) == "" {
@@ -154,19 +156,20 @@ func parseFeedback(text string) (*Feedback, error) {
 	return &fb, nil
 }
 
-// Result is the outcome for a problem worth maxPoints: deductions are rounded
-// to half points, and the score is maxPoints minus deductions, clamped to
-// [0, maxPoints].
-func (fb *Feedback) Result(maxPoints float64) *db.ProblemResult {
+// ToResult returns the outcome for a problem worth maxPoints: deductions are
+// rounded to half points, and the score is maxPoints minus deductions, clamped
+// to [0, maxPoints].
+func (fb *Feedback) ToResult(maxPoints float64) *db.ProblemResult {
+	comments := slices.Clone(fb.Comments)
 	var total float64
-	for i := range fb.Comments {
-		d := &fb.Comments[i].Deduction
-		*d = math.Round(*d*2) / 2
-		total += *d
+	for i := range comments {
+		c := &comments[i]
+		c.Deduction = math.Round(c.Deduction*2) / 2
+		total += c.Deduction
 	}
 	return &db.ProblemResult{
 		EarnedPoints:     math.Max(0, math.Min(maxPoints, maxPoints-total)),
 		FeedbackSummary:  fb.Summary,
-		FeedbackComments: fb.Comments,
+		FeedbackComments: comments,
 	}
 }

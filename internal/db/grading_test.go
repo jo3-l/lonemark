@@ -19,7 +19,7 @@ func TestGradingState(t *testing.T) {
 	// The problems aren't in the order their IDs sort.
 	p10, p2 := &ProblemGradingState{ProblemID: "10"}, &ProblemGradingState{ProblemID: "2"}
 	want := &AssignmentGradingState{
-		GradedSubmissionID: sub.ID, GradingStartedAt: t0, ScheduledReturnAt: t0.Add(time.Hour),
+		GradedSubmission: &sub, GradingStartedAt: t0, ScheduledReturnAt: t0.Add(time.Hour),
 		Problems: []*ProblemGradingState{p10, p2},
 	}
 	check := func(what string, err error) {
@@ -55,6 +55,14 @@ func TestGradingState(t *testing.T) {
 	check("ordinary call", d.AdjustLLMCallCount("c/a", "10", 0))
 	p10.LLMCallCount = 1
 	check("free call", d.AdjustLLMCallCount("c/a", "10", -1))
+	count, err := d.LLMCallCount("c/a", "10")
+	if count != 1 || err != nil {
+		t.Errorf("LLMCallCount = %v, %v; want 1", count, err)
+	}
+	_, err = d.LLMCallCount("c/a", "none")
+	if err == nil {
+		t.Error("LLMCallCount of a missing problem should fail")
+	}
 
 	p10.LastGradingError = "bad"
 	check("error", d.SaveProblemError("c/a", "10", "bad", false))

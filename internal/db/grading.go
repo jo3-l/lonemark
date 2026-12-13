@@ -22,12 +22,13 @@ func (d *DB) GradingState(assignmentKey string) (*AssignmentGradingState, error)
 
 func (d *DB) gradingState(assignmentKey string) (*AssignmentGradingState, error) {
 	rows, err := d.conn.Query(`
-		SELECT a.graded_submission_id, a.grading_started_at, a.scheduled_return_at,
+		SELECT s.id, s.submitted_at, a.grading_started_at, a.scheduled_return_at,
 			p.problem_id, p.llm_call_count, p.last_grading_error, p.gave_up,
 			r.earned_points, r.feedback_summary, r.feedback_comments
 		FROM assignment_grading_state a
 		JOIN problem_grading_state p USING (assignment_id)
 		LEFT JOIN problem_results r USING (assignment_id, problem_id)
+		LEFT JOIN submissions s ON s.id = a.graded_submission_id
 		WHERE a.assignment_id = ? ORDER BY p.rowid`, assignmentKey)
 	if err != nil {
 		return nil, err
@@ -36,19 +37,27 @@ func (d *DB) gradingState(assignmentKey string) (*AssignmentGradingState, error)
 	var st *AssignmentGradingState
 	for rows.Next() {
 		var (
-			submission                 sql.NullInt64
+			submissionID               sql.NullInt64
+			submittedAt                sql.NullString
 			started, returns           string
 			lastErr, summary, comments sql.NullString
 			earned                     sql.NullFloat64
 			p                          ProblemGradingState
 		)
-		if err := rows.Scan(&submission, &started, &returns,
+		if err := rows.Scan(&submissionID, &submittedAt, &started, &returns,
 			&p.ProblemID, &p.LLMCallCount, &lastErr, &p.GaveUp,
 			&earned, &summary, &comments); err != nil {
 			return nil, err
 		}
 		if st == nil {
-			st = &AssignmentGradingState{GradedSubmissionID: submission.Int64}
+			st = &AssignmentGradingState{}
+			if submissionID.Valid {
+				st.GradedSubmission = &Submission{ID: submissionID.Int64}
+				st.GradedSubmission.SubmittedAt, err = parseTime(submittedAt.String)
+				if err != nil {
+					return nil, err
+				}
+			}
 			if st.GradingStartedAt, err = parseTime(started); err != nil {
 				return nil, err
 			}
@@ -78,10 +87,14 @@ func (d *DB) gradingState(assignmentKey string) (*AssignmentGradingState, error)
 // error if grading was already started. As grading goes on, the state is changed
 // with StartLLMCall, AdjustLLMCallCount, SaveProblemResult and SaveProblemError.
 func (d *DB) StartGrading(assignmentKey string, st *AssignmentGradingState) error {
+	var submissionID sql.NullInt64 // NULL if nothing was submitted
+	if st.GradedSubmission != nil {
+		submissionID = sql.NullInt64{Int64: st.GradedSubmission.ID, Valid: true}
+	}
 	err := inTx(d.conn, func(tx *sql.Tx) error {
 		if _, err := tx.Exec(`INSERT INTO assignment_grading_state
 			(assignment_id, graded_submission_id, grading_started_at, scheduled_return_at) VALUES (?, ?, ?, ?)`,
-			assignmentKey, nullIfZero(st.GradedSubmissionID), formatTime(st.GradingStartedAt), formatTime(st.ScheduledReturnAt)); err != nil {
+			assignmentKey, submissionID, formatTime(st.GradingStartedAt), formatTime(st.ScheduledReturnAt)); err != nil {
 			return err
 		}
 		for _, p := range st.Problems {
@@ -131,6 +144,18 @@ func (d *DB) AdjustLLMCallCount(assignmentKey, problemID string, delta int) erro
 	}
 	return d.updateProblem(assignmentKey, problemID, `UPDATE problem_grading_state
 		SET llm_call_count = llm_call_count + ? WHERE assignment_id = ? AND problem_id = ?`, delta, assignmentKey, problemID)
+}
+
+// LLMCallCount returns how many LLM calls are counted for a problem, whose
+// grading must have started.
+func (d *DB) LLMCallCount(assignmentKey, problemID string) (int, error) {
+	var count int
+	err := d.conn.QueryRow(`SELECT llm_call_count FROM problem_grading_state
+		WHERE assignment_id = ? AND problem_id = ?`, assignmentKey, problemID).Scan(&count)
+	if err != nil {
+		return 0, fmt.Errorf("reading the count of LLM calls for %s, problem %s: %w", assignmentKey, problemID, err)
+	}
+	return count, nil
 }
 
 // SaveProblemError records why the last attempt to grade a problem failed.
@@ -202,13 +227,4 @@ func (d *DB) DeleteGradingState(assignmentKey string) (bool, error) {
 	}
 	_, err = d.conn.Exec(`DELETE FROM assignment_grading_state WHERE assignment_id = ?`, assignmentKey)
 	return err == nil, err
-}
-
-// nullIfZero is v, or NULL for the zero value.
-func nullIfZero[T comparable](v T) any {
-	var zero T
-	if v == zero {
-		return nil
-	}
-	return v
 }

@@ -19,6 +19,8 @@
   </div>
 </section>
 
+{{if and .Notice.Err (not .Open)}}<section class="card"><div class="err" style="white-space:pre-wrap">{{.Notice.Err}}</div></section>
+{{end}}
 {{range .Problems}}
 <article class="card" id="{{.Anchor}}">
   <div class="ch">

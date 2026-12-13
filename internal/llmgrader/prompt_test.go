@@ -28,11 +28,11 @@ func TestParseFeedback(t *testing.T) {
 
 func TestFeedbackResult(t *testing.T) {
 	fb := &Feedback{Summary: "s", Comments: []db.Comment{{Comment: "a", Deduction: 1.3}, {Comment: "b", Deduction: 10}}}
-	if r := fb.Result(5); r.FeedbackComments[0].Deduction != 1.5 || r.EarnedPoints != 0 || r.FeedbackSummary != "s" {
+	if r := fb.ToResult(5); r.FeedbackComments[0].Deduction != 1.5 || r.EarnedPoints != 0 || r.FeedbackSummary != "s" {
 		t.Fatalf("got %+v", r)
 	}
 	fb = &Feedback{Summary: "s", Comments: []db.Comment{{Comment: "a", Deduction: 0.5}}}
-	if r := fb.Result(5); r.EarnedPoints != 4.5 {
+	if r := fb.ToResult(5); r.EarnedPoints != 4.5 {
 		t.Fatalf("score = %v", r.EarnedPoints)
 	}
 }

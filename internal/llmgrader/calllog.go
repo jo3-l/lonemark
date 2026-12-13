@@ -6,8 +6,7 @@ import (
 	"time"
 )
 
-// callRecord is a line of the call log: one LLM call, for debugging and for
-// seeing what grading cost. lonemark never reads it.
+// callRecord is a line of the call log.
 type callRecord struct {
 	Time         time.Time `json:"time"`
 	AssignmentID string    `json:"assignment_id"`
@@ -19,8 +18,7 @@ type callRecord struct {
 	ResponseText string    `json:"response_text"`
 }
 
-// logCall adds a call to the call log. Failing to isn't worth stopping
-// grading for.
+// logCall adds a call to the call log.
 func (w *Worker) logCall(assignmentKey, problemID string, call int, reply Reply, callErr error) {
 	rec := callRecord{
 		Time: w.Now().UTC(), AssignmentID: assignmentKey, ProblemID: problemID, CallNumber: call,
@@ -36,6 +34,7 @@ func (w *Worker) logCall(assignmentKey, problemID string, call int, reply Reply,
 		_, err = w.llmCallLog.Write(append(b, '\n'))
 	}
 	if err != nil {
+		// Failing to isn't worth stopping grading for.
 		w.log.Printf("grader: %s: could not log an LLM call: %v", assignmentKey, err)
 	}
 }

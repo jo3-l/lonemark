@@ -53,7 +53,8 @@ type commentView struct {
 	Serious bool
 }
 
-// uploadNotice is the outcome of an upload, shown under the upload form.
+// uploadNotice is the outcome of an upload, shown under the upload form. After
+// the deadline there is no form, and Err is shown at the top of the page.
 type uploadNotice struct {
 	Err string
 	OK  bool

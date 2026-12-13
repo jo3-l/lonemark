@@ -98,15 +98,19 @@ func TestEditedAfterSubmitting(t *testing.T) {
 
 	c, _ := d.Content()
 	src := strings.Replace(answerfile.Template(c.Assignment("c", "a")), answerfile.EmptySolution, "#solution[My complete answer.]", 1)
-	var form bytes.Buffer
-	mw := multipart.NewWriter(&form)
-	fw, _ := mw.CreateFormFile("files", "hw.typ")
-	io.WriteString(fw, src)
-	mw.Close()
-	req := httptest.NewRequest("POST", "/a/c/a/submit", &form)
-	req.Header.Set("Content-Type", mw.FormDataContentType())
-	w := httptest.NewRecorder()
-	s.Handler().ServeHTTP(w, req)
+	submit := func(src string) *httptest.ResponseRecorder {
+		var form bytes.Buffer
+		mw := multipart.NewWriter(&form)
+		fw, _ := mw.CreateFormFile("files", "hw.typ")
+		io.WriteString(fw, src)
+		mw.Close()
+		req := httptest.NewRequest("POST", "/a/c/a/submit", &form)
+		req.Header.Set("Content-Type", mw.FormDataContentType())
+		w := httptest.NewRecorder()
+		s.Handler().ServeHTTP(w, req)
+		return w
+	}
+	w := submit(src)
 	if w.Code != http.StatusSeeOther {
 		t.Fatalf("submitting: status %d: %s", w.Code, w.Body)
 	}
@@ -118,6 +122,29 @@ func TestEditedAfterSubmitting(t *testing.T) {
 	writeAssignment(22, "Edited statement.")
 	bad := []string{"Original statement", "Could not read", "couldn't be rendered"}
 	expect("open", append(answer, "Edited statement"), bad)
+
+	// The deadline passes while an upload is being checked: it isn't saved.
+	before, err := d.LatestSubmission("c/a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	now = due.Add(-time.Second)
+	s.Now = func() time.Time {
+		defer func() { now = due.Add(time.Second) }()
+		return now
+	}
+	w = submit(strings.Replace(src, "My complete answer.", "Too late.", 1))
+	if w.Code != http.StatusUnprocessableEntity || !strings.Contains(w.Body.String(), "The deadline passed before") {
+		t.Errorf("submitting across the deadline: status %d: %s", w.Code, w.Body)
+	}
+	after, err := d.LatestSubmission("c/a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if *after != *before {
+		t.Errorf("submitting across the deadline saved %+v", after)
+	}
+	s.Now = clock
 
 	now = due.Add(time.Minute)
 	expect("closed", append(answer, "Edited statement"), bad)

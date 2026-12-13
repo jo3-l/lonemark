@@ -108,28 +108,6 @@ type Submission struct {
 	SubmittedAt time.Time
 }
 
-// LatestSubmission returns the newest of subs made no later than cutoff, or
-// nil if no such submission exists. It assumes that subs is sorted oldest first.
-func LatestSubmission(subs []Submission, cutoff time.Time) *Submission {
-	for i := len(subs) - 1; i >= 0; i-- {
-		if !subs[i].SubmittedAt.After(cutoff) {
-			return &subs[i]
-		}
-	}
-	return nil
-}
-
-// FindSubmission returns the submission with the given ID, or nil if no
-// such submission exists.
-func FindSubmission(subs []Submission, id int64) *Submission {
-	for i := range subs {
-		if subs[i].ID == id {
-			return &subs[i]
-		}
-	}
-	return nil
-}
-
 // SubmissionContent is what a student handed in: the .typ source, and any images it uses.
 type SubmissionContent struct {
 	Source  string
@@ -146,10 +124,10 @@ type Answers struct {
 // AssignmentGradingState is the grading of one assignment, from when it
 // starts.
 type AssignmentGradingState struct {
-	GradedSubmissionID int64 // 0 if nothing was submitted
-	GradingStartedAt   time.Time
-	ScheduledReturnAt  time.Time // when the student may see the results; fixed when grading starts
-	Problems           []*ProblemGradingState
+	GradedSubmission  *Submission // nil if nothing was submitted
+	GradingStartedAt  time.Time
+	ScheduledReturnAt time.Time // when the student may see the results; fixed when grading starts
+	Problems          []*ProblemGradingState
 }
 
 // ProblemGradingState is how grading one problem is going.

@@ -33,6 +33,31 @@ func TestMaxCallsPerProblem(t *testing.T) {
 	}
 }
 
+func TestMaxTokensPerCall(t *testing.T) {
+	tests := []struct {
+		grader string
+		want   int // 0: an error
+	}{
+		{"", 16000},
+		{"[grader]\nprovider = \"fake\"", 16000},
+		{"[grader]\nmax_tokens_per_call = 500", 500},
+		{"[grader]\nmax_tokens_per_call = 0", 0},
+		{"[grader]\nmax_tokens_per_call = -1", 0},
+	}
+	for _, tc := range tests {
+		path := filepath.Join(t.TempDir(), "lonemark.toml")
+		os.WriteFile(path, []byte(tc.grader), 0o644)
+		cfg, err := Load(path)
+		if tc.want == 0 {
+			if err == nil || !strings.Contains(err.Error(), "max_tokens_per_call") {
+				t.Errorf("%q: error = %v, want one about max_tokens_per_call", tc.grader, err)
+			}
+		} else if err != nil || cfg.Grader.MaxTokensPerCall != tc.want {
+			t.Errorf("%q: got %+v, %v; want max_tokens_per_call %d", tc.grader, cfg, err, tc.want)
+		}
+	}
+}
+
 func TestCreate(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "lonemark.toml")

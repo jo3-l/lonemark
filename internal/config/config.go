@@ -29,7 +29,7 @@ func defaultConfig() *Config {
 		Typst:       "typst",
 		GradeDelay:  Duration{24 * time.Hour},
 		GradeJitter: Duration{12 * time.Hour},
-		Grader:      GraderConfig{MaxCallsPerProblem: 3},
+		Grader:      GraderConfig{MaxTokensPerCall: 16000, MaxCallsPerProblem: 3},
 	}
 }
 
@@ -61,6 +61,9 @@ func Load(path string) (*Config, error) {
 	if err := tomlx.DecodeFileStrict(path, cfg); err != nil {
 		return nil, err
 	}
+	if cfg.Grader.MaxTokensPerCall < 1 {
+		return nil, fmt.Errorf("%s: [grader] max_tokens_per_call must be at least 1", path)
+	}
 	if cfg.Grader.MaxCallsPerProblem < 1 {
 		return nil, fmt.Errorf("%s: [grader] max_calls_per_problem must be at least 1", path)
 	}
@@ -86,7 +89,7 @@ type GraderConfig struct {
 	Model              string `toml:"model"`
 	BaseURL            string `toml:"base_url"`
 	APIKey             string `toml:"api_key"`
-	MaxTokensPerCall   int    `toml:"max_tokens_per_call"`
+	MaxTokensPerCall   int    `toml:"max_tokens_per_call"`   // including thinking; at least 1
 	MaxCallsPerProblem int    `toml:"max_calls_per_problem"` // per problem, over all retries; at least 1
 	Effort             string `toml:"effort"`                // anthropic: output_config.effort; openai: reasoning_effort
 }

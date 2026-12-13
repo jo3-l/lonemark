@@ -3,31 +3,28 @@ package db
 import (
 	"database/sql"
 	"encoding/json/v2"
+	"errors"
 	"fmt"
 	"time"
 )
 
-// Submissions lists an assignment's submissions, oldest first.
-func (d *DB) Submissions(assignmentKey string) ([]Submission, error) {
-	rows, err := d.conn.Query(`SELECT id, submitted_at FROM submissions
-		WHERE assignment_id = ? ORDER BY submitted_at, id`, assignmentKey)
+// LatestSubmission returns the latest submission to an assignment, or (nil, nil)
+// if no submission exists.
+func (d *DB) LatestSubmission(assignmentKey string) (*Submission, error) {
+	var s Submission
+	var at string
+	err := d.conn.QueryRow(`SELECT id, submitted_at FROM submissions
+		WHERE assignment_id = ? ORDER BY submitted_at DESC, id DESC LIMIT 1`, assignmentKey).Scan(&s.ID, &at)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err == nil {
+		s.SubmittedAt, err = parseTime(at)
+	}
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("finding the latest submission to %s: %w", assignmentKey, err)
 	}
-	defer rows.Close()
-	var out []Submission
-	for rows.Next() {
-		var s Submission
-		var at string
-		if err := rows.Scan(&s.ID, &at); err != nil {
-			return nil, err
-		}
-		if s.SubmittedAt, err = parseTime(at); err != nil {
-			return nil, err
-		}
-		out = append(out, s)
-	}
-	return out, rows.Err()
+	return &s, nil
 }
 
 // SubmissionContent returns the source, answers and files of the submission
