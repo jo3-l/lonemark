@@ -71,7 +71,10 @@ func newWorkerTest(t *testing.T, llm *fakeLLM, problems ...db.Problem) *workerTe
 	if err := d.SaveCourse(&db.Course{ID: "c", Name: "Course"}); err != nil {
 		t.Fatal(err)
 	}
-	wt.saveProblems(problems...)
+	a := &db.Assignment{ID: "a1", Course: &db.Course{ID: "c"}, Title: "A", Due: due, Problems: problems}
+	if err := d.CreateAssignment(a, nil, due.Add(-time.Hour)); err != nil {
+		t.Fatal(err)
+	}
 	return wt
 }
 
@@ -92,10 +95,14 @@ func (wt *workerTest) restart(d *db.DB) {
 	wt.NewClient = func(config.GraderConfig) (Client, error) { return wt.llm, nil }
 }
 
-func (wt *workerTest) saveProblems(problems ...db.Problem) {
+// replaceProblems replaces the assignment's problems.
+func (wt *workerTest) replaceProblems(problems ...db.Problem) {
 	wt.t.Helper()
-	a := &db.Assignment{ID: "a1", Course: &db.Course{ID: "c"}, Title: "A", Due: due, Problems: problems}
-	if err := wt.db.SaveAssignment(a, nil); err != nil {
+	err := wt.db.UpdateAssignment("c/a1", func(a *db.Assignment, _ map[string][]byte) error {
+		a.Problems = problems
+		return nil
+	}, wt.now)
+	if err != nil {
 		wt.t.Fatal(err)
 	}
 }
@@ -279,7 +286,7 @@ func TestGradeEditedAssignment(t *testing.T) {
 	wt := newAnsweredTest(t, &fakeLLM{})
 	edited := problem("1")
 	edited.Statement = "Prove it carefully."
-	wt.saveProblems(edited)
+	wt.replaceProblems(edited)
 
 	var prompt string
 	wt.NewClient = func(config.GraderConfig) (Client, error) {
@@ -305,12 +312,12 @@ func TestProblemRemovedWhileGrading(t *testing.T) {
 	wt := newAnsweredTest(t, &fakeLLM{fail: true})
 	wt.run()
 	wt.llm.fail = false
-	wt.saveProblems(problem("9"))
+	wt.replaceProblems(problem("9"))
 	wt.run()
 	if st := wt.state(); st.Complete() || st.NeedsAttention() || wt.llm.calls != 1 {
 		t.Errorf("removed: %d calls, state %+v", wt.llm.calls, st)
 	}
-	wt.saveProblems(problem("1"))
+	wt.replaceProblems(problem("1"))
 	wt.run()
 	if st := wt.state(); !st.Complete() {
 		t.Errorf("put back: state %+v", st)
@@ -345,13 +352,16 @@ func TestResumeNothingSubmitted(t *testing.T) {
 func TestEditedDuringRun(t *testing.T) {
 	wt := newAnsweredTest(t, &fakeLLM{})
 	second := &db.Assignment{ID: "a2", Course: &db.Course{ID: "c"}, Title: "B", Due: due, Problems: []db.Problem{problem("1")}}
-	if err := wt.db.SaveAssignment(second, nil); err != nil {
+	if err := wt.db.CreateAssignment(second, nil, due.Add(-time.Hour)); err != nil {
 		t.Fatal(err)
 	}
 	wt.NewClient = func(config.GraderConfig) (Client, error) {
 		return clientFunc(func(ctx context.Context, r Request) (Reply, error) {
-			second.Due = due.Add(time.Hour)
-			if err := wt.db.SaveAssignment(second, nil); err != nil {
+			err := wt.db.UpdateAssignment("c/a2", func(a *db.Assignment, _ map[string][]byte) error {
+				a.Due = due.Add(time.Hour)
+				return nil
+			}, wt.now)
+			if err != nil {
 				t.Error(err)
 			}
 			return wt.llm.Complete(ctx, r)

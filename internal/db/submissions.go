@@ -42,7 +42,7 @@ func (d *DB) SubmissionContent(submissionID int64) (*SubmissionContent, error) {
 	if err != nil {
 		return nil, fmt.Errorf("parsing the answers of submission %d: %w", submissionID, err)
 	}
-	content.Files, err = d.queryFiles(`SELECT file_path, file_content FROM submission_files
+	content.Files, err = queryFiles(d.conn, `SELECT file_path, file_content FROM submission_files
 		WHERE submission_id = ?`, submissionID)
 	if err != nil {
 		return nil, fmt.Errorf("reading the files of submission %d: %w", submissionID, err)

@@ -1,10 +1,11 @@
 # lonemark
 
-A small local site for self-assigned, proof-based homework. Assignments are
-written in TOML and Typst, and stored in a SQLite database. The student downloads a Typst template, writes their
-answers, and uploads the `.typ` (along with any images it uses) before the
-deadline. After the deadline an LLM grades each problem, and after a delay (plus
-jitter) the annotated work comes back. See `AUTHORING.md` for the assignment format.
+A small local site for self-assigned, proof-based homework. Courses and
+assignments are stored in a SQLite database, with problem statements in Typst. The
+student downloads a Typst template, writes their answers, and uploads the `.typ`
+(along with any images it uses) before the deadline. After the deadline an LLM
+grades each problem, and after a delay (plus jitter) the annotated work comes back.
+See `AUTHORING.md` for what an assignment contains.
 
 ## Develop
 
@@ -39,7 +40,9 @@ Only one server can use a folder at a time. Stop it before running `regrade` or
 internal/
   config/        lonemark.toml, read once at startup
   db/            lonemark's data store: the entity types (model.go) and a SQLite
-                 database of courses and assignments (courses_assignments.go),
+                 database of courses and assignments (courses_assignments.go;
+                 creating, editing and deleting assignments is in
+                 assignment_edit.go),
                  submissions and their answers, grading states and results.
                  Nothing else touches it.
   answerfile/    the file students download, fill in and hand in: the

@@ -1,26 +1,11 @@
 # Authoring courses and assignments
 
-This is the format reference for people and agents writing courses and
-assignments for lonemark. They are written as files: TOML for structure, Typst
-for statements. lonemark stores them in its database, `lonemark.db`, and
-doesn't keep the files. There are no commands to add or edit them yet.
+This is the reference for people and agents writing courses and assignments for
+lonemark. They are stored in its database, `lonemark.db`. There are no commands to
+add or edit them yet.
 
 The database is in the home folder: `~/.lonemark/`, unless `$LONEMARK_HOME` or
 `-home` says otherwise. `lonemark check` compiles every assignment in it.
-
-## Layout
-
-```
-<course>/
-  course.toml
-  grader.md          # optional: this course's grader prompt
-<assignment>/
-  assignment.toml
-  figure.svg         # any figures the statements use
-```
-
-Course and assignment ids use lowercase letters, digits, `-` and `_` (e.g.
-`cs341`, `a3`, `ps-2`). Assignments that aren't in a course belong to `adhoc`.
 
 ## `lonemark.toml`
 
@@ -54,53 +39,56 @@ for what happens at the cap.
 `provider = "fake"` returns placeholder feedback without calling an LLM. Use it
 to try the app.
 
-## `course.toml`
+## Courses
 
-```toml
-name = "CS 341: Algorithms"   # required
-code = "CS 341"               # shown in the Typst header and on the site
-```
+| Field | |
+|---|---|
+| ID | Required, and can't be changed later, e.g. `cs341` |
+| Name | Required, e.g. "CS 341: Algorithms" |
+| Code | Shown in the Typst header and on the site, e.g. "CS 341" |
+| Grader prompt | Replaces `default_prompt` for this course |
+
+Course and assignment IDs use lowercase letters, digits, `-` and `_` (e.g.
+`cs341`, `a3`, `ps-2`). Assignments that aren't in a course belong to `adhoc`.
 
 The grader (`[grader]`: provider, model, credentials) and the return delay
 (`grade_delay`, `grade_jitter`) are set only in `lonemark.toml`; a course or
-assignment can't change them. A course's own grader prompt, stored in the
-database, replaces `default_prompt`.
+assignment can't change them.
 
-## `assignment.toml`
+## Assignments
 
-```toml
-title = "Assignment 3"                   # required
-short = "A3"                             # optional short label for lists
-due = 2026-12-20T23:59:00-05:00          # required; a TOML datetime with a UTC offset
-num = 3                                  # optional; integer or string, shown in the Typst header
-grading_notes = """
-Proofs of correctness must state a loop invariant explicitly.
-"""                                      # optional; added to the grader prompt for every problem
+| Field | |
+|---|---|
+| ID | Required, and can't be changed later, e.g. `a3` |
+| Title | Required, e.g. "Assignment 3" |
+| Short title | A short label for lists, e.g. "A3" |
+| Due | Required, with a UTC offset, e.g. `2026-12-20T23:59:00-05:00`. Must be in the future when it's set |
+| Number | An integer or text, shown in the Typst header |
+| Code | Overrides the course's code. Ad-hoc assignments have no course, so they set it here |
+| Grading notes | Added to the grader prompt for every problem, e.g. "Proofs of correctness must state a loop invariant explicitly." |
+| Figures | Files the statements use |
+| Problems | At least one, in order |
 
-[[problems]]
-id = "1"                                 # letters, digits, . - ( ) only; e.g. "2(a)"
-points = 10                              # positive, in half points
-statement = '''
-Show that every comparison sort needs $Omega(n log n)$ comparisons.
-'''
-short = "Sorting lower bound"            # optional; shown on the site instead of the statement
-grading_notes = "Accept any correct adversary argument."   # optional
-bonus = true                             # optional; see Points
-```
+Each problem has:
 
-An assignment may also set `code`, which overrides its course's. Ad-hoc
-assignments have no course, so they set it here.
+| Field | |
+|---|---|
+| ID | Required. Letters, digits and `.` `-` `(` `)` only, e.g. `2(a)` |
+| Points | Required. Positive, in half points |
+| Statement | Required. Typst markup |
+| Short statement | Shown on the site instead of the statement, e.g. "Sorting lower bound" |
+| Grading notes | Added to the grader prompt for this problem, e.g. "Accept any correct adversary argument." |
+| Bonus | See [Points](#points) |
 
 ### Statements
 
 - Statements are **Typst markup**, the same as inside `#problem[id][ ... ]`.
-  Use `'''` literal strings so backslashes need no escaping.
 - Math uses Typst syntax: `$sum_(i=1)^n a_i$`, `$integral_X f dif mu$`,
   `$cal(A)$`, `$floor(log_2 n)$`. In math, write a literal slash as `\/` if you
   don't want a fraction (`$n\/2$`).
 - Functions from `typst-common/assignment-template.typ` (`lemma`, `proof`, ...) are
   available. `prelude.typ` macros are not imported in the template, so don't use them in statements.
-- Figures: put the file next to `assignment.toml` and use
+- Figures: add the file to the assignment and use
   `#image("heap.svg", width: 40%)`. SVG and PNG both work.
 - Keep `[` and `]` balanced. The statement is wrapped in `#problem[id][...]`.
 - Each part of a multi-part problem is its own entry: `"2(a)"`, `"2(b)"`.
@@ -108,13 +96,13 @@ assignments have no course, so they set it here.
   lonemark uses it to recognize parts of one problem, and gives the grader the
   earlier parts' statements when grading a later one.
 
-### Short text
+### Short statements
 
-By default the site shows each problem's full statement. Set `short` to show
+By default the site shows each problem's full statement. A short statement shows
 something briefer there instead, such as the problem's title. It's Typst markup
-too (`short = "Sorting in $O(n)$ time"`). Only the site uses it: the template
-and the grader always get the full statement, so `short` can be changed at any
-time without breaking uploads.
+too (`Sorting in $O(n)$ time`). Only the site uses it: the template and the grader
+always get the full statement, so it can be changed at any time without breaking
+uploads.
 
 ### Figures and the grader
 
@@ -128,26 +116,26 @@ Keep points uniform, so that they don't hint at how hard a problem is: by
 default 10 for a problem without parts and 5 for each part of one with parts.
 Whole or half points only. The assignment total is the sum, not counting bonus problems.
 
-`bonus = true` makes a problem (or part) a bonus: points earned on it are added
+A problem (or part) can be a bonus: points earned on it are added
 to the score, but it isn't part of the total, so skipping it costs nothing and
 a score can exceed 100%. The site and the template label it "bonus", so don't
 repeat that in the statement. At least one problem must not be a bonus.
 
 ## Converting a PDF assignment (for agents)
 
-1. Read the PDF. Make one `[[problems]]` entry per gradeable part, with the id
+1. Read the PDF. Make one problem per gradeable part, with the id
    matching the PDF's numbering (`1`, `2(a)`, `2(b)`, ...).
 2. Transcribe each statement into Typst markup exactly, including all math.
    Don't paraphrase or add hints.
-3. Extract figures to SVG (preferred) or PNG next to `assignment.toml`, and
-   reference them with `#image`, with an `alt` for the grader.
+3. Extract figures to SVG (preferred) or PNG, and reference them with `#image`,
+   with an `alt` for the grader.
 4. Where the PDF has no points, use the defaults under Points. Say in your reply
    which values you chose.
 5. Ask for (or use the given) due date. Use the course's local UTC offset.
 
 ## What students get
 
-The downloaded template is generated from the TOML:
+The downloaded template is generated from the assignment:
 
 ```typst
 #import "typst-common/assignment-template.typ": *
@@ -179,19 +167,19 @@ shows them, and the grader grades them, with the current assignment:
 
 - Fixing a typo in a statement is safe. Don't change what a problem asks: the
   answers already submitted would be graded against the new question.
-- Don't change a problem's `id` or remove the problem. Its answers would no
+- Don't change a problem's id or remove the problem. Its answers would no
   longer be shown or graded, and a problem with a new id counts as unanswered.
 - Don't remove or rename a figure, as answers may use it.
-- Don't change points or `bonus` once grading starts. Scores already given
+- Don't change points or bonus once grading starts. Scores already given
   don't change, but are shown out of the new points. If you have to, regrade.
+- The due date can't be changed once grading starts.
 - The return time is fixed when grading starts. Regrading sets it again.
 
 ## Grading and state
 
 Submissions, grading state and results are in `lonemark.db` too. To regrade an assignment, stop the server, run
 `lonemark regrade <course>/<assignment>` and start it again. This grades (and
-pays for) every problem again. Changing `due` after the deadline has passed has
-no effect on an assignment that is already being graded.
+pays for) every problem again.
 
 Grading starts up to 10 minutes after the deadline, and a failed grading is retried
 every 10 minutes. Each problem gets at most `max_calls_per_problem` LLM calls in total

@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"io/fs"
 	"regexp"
 	"slices"
 	"strings"
@@ -49,7 +50,7 @@ func (d *DB) Course(id string) (*Course, error) {
 
 // AllAssignments lists the assignments of every course by due date.
 func (d *DB) AllAssignments() ([]*Assignment, error) {
-	assignments, err := d.queryAssignments("TRUE")
+	assignments, err := queryAssignments(d.conn, "TRUE")
 	if err != nil {
 		return nil, fmt.Errorf("listing the assignments: %w", err)
 	}
@@ -58,7 +59,7 @@ func (d *DB) AllAssignments() ([]*Assignment, error) {
 
 // Assignments lists the assignments of a course by due date.
 func (d *DB) Assignments(courseID string) ([]*Assignment, error) {
-	assignments, err := d.queryAssignments("a.course_id = ?", courseID)
+	assignments, err := queryAssignments(d.conn, "a.course_id = ?", courseID)
 	if err != nil {
 		return nil, fmt.Errorf("listing the assignments of %s: %w", courseID, err)
 	}
@@ -67,7 +68,7 @@ func (d *DB) Assignments(courseID string) ([]*Assignment, error) {
 
 // Assignment returns an assignment, or (nil, nil) if it doesn't exist.
 func (d *DB) Assignment(assignmentKey string) (*Assignment, error) {
-	assignments, err := d.queryAssignments("a.assignment_id = ?", assignmentKey)
+	assignments, err := queryAssignments(d.conn, "a.assignment_id = ?", assignmentKey)
 	if err != nil {
 		return nil, fmt.Errorf("reading the assignment %s: %w", assignmentKey, err)
 	}
@@ -77,11 +78,16 @@ func (d *DB) Assignment(assignmentKey string) (*Assignment, error) {
 	return assignments[0], nil
 }
 
+// querier is a *sql.DB or a *sql.Tx.
+type querier interface {
+	Query(query string, args ...any) (*sql.Rows, error)
+}
+
 // queryAssignments returns the assignments that match an SQL condition, with
 // their courses and problems, by due date.
-func (d *DB) queryAssignments(condition string, args ...any) ([]*Assignment, error) {
+func queryAssignments(q querier, condition string, args ...any) ([]*Assignment, error) {
 	// Use a single query: an assignment may be edited between separate ones.
-	rows, err := d.conn.Query(`
+	rows, err := q.Query(`
 		SELECT a.assignment_id, a.title, a.short_title, a.due, a.num, a.code, a.grading_notes,
 			c.course_id, c.name, c.code, c.grader_prompt,
 			p.problem_id, p.points, p.bonus, p.statement, p.short_statement, p.grading_notes
@@ -124,18 +130,21 @@ func (d *DB) queryAssignments(condition string, args ...any) ([]*Assignment, err
 // AssignmentFiles returns the figures that an assignment's statements use, by
 // slash-separated path.
 func (d *DB) AssignmentFiles(assignmentKey string) (map[string][]byte, error) {
-	files, err := d.queryFiles(`SELECT file_path, file_content FROM assignment_files
-		WHERE assignment_id = ?`, assignmentKey)
+	files, err := queryAssignmentFiles(d.conn, assignmentKey)
 	if err != nil {
 		return nil, fmt.Errorf("reading the files of %s: %w", assignmentKey, err)
 	}
 	return files, nil
 }
 
+func queryAssignmentFiles(q querier, assignmentKey string) (map[string][]byte, error) {
+	return queryFiles(q, `SELECT file_path, file_content FROM assignment_files WHERE assignment_id = ?`, assignmentKey)
+}
+
 // queryFiles runs a query that selects the paths and contents of the files that
 // belong to ownerID.
-func (d *DB) queryFiles(query string, ownerID any) (map[string][]byte, error) {
-	rows, err := d.conn.Query(query, ownerID)
+func queryFiles(q querier, query string, ownerID any) (map[string][]byte, error) {
+	rows, err := q.Query(query, ownerID)
 	if err != nil {
 		return nil, err
 	}
@@ -167,41 +176,24 @@ func (d *DB) SaveCourse(co *Course) error {
 	return nil
 }
 
-// SaveAssignment adds an assignment to its course, which must exist, or
-// replaces the one with its key. files are the figures that its statements
-// use, by slash-separated path. Submissions and grades are kept.
-func (d *DB) SaveAssignment(a *Assignment, files map[string][]byte) error {
-	if err := validateAssignment(a); err != nil {
-		return err
-	}
-	key := a.Key()
+// DeleteCourse deletes a course. It returns an error if the course has
+// assignments.
+func (d *DB) DeleteCourse(id string) error {
 	err := inTx(d.conn, func(tx *sql.Tx) error {
-		// Update an existing row in place, since submissions refer to it.
-		if _, err := tx.Exec(`INSERT INTO assignments
-			(assignment_id, course_id, title, short_title, due, num, code, grading_notes) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-			ON CONFLICT DO UPDATE SET title = excluded.title, short_title = excluded.short_title, due = excluded.due,
-				num = excluded.num, code = excluded.code, grading_notes = excluded.grading_notes`,
-			key, a.Course.ID, a.Title, a.ShortTitle, formatTime(a.Due), a.Num, a.Code, a.GradingNotes); err != nil {
+		if id == AdhocID {
+			return errors.New("it's built in")
+		}
+		hasAssignments, err := exists(tx, `SELECT 1 FROM assignments WHERE course_id = ?`, id)
+		if err != nil {
 			return err
 		}
-		if _, err := tx.Exec(`DELETE FROM problems WHERE assignment_id = ?`, key); err != nil {
-			return err
+		if hasAssignments {
+			return errors.New("it has assignments")
 		}
-		for i, p := range a.Problems {
-			if _, err := tx.Exec(`INSERT INTO problems
-				(assignment_id, problem_id, position, points, bonus, statement, short_statement, grading_notes)
-				VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-				key, p.ID, i, p.Points, p.Bonus, p.Statement, p.ShortStatement, p.GradingNotes); err != nil {
-				return fmt.Errorf("problem %s: %w", p.ID, err)
-			}
-		}
-		if _, err := tx.Exec(`DELETE FROM assignment_files WHERE assignment_id = ?`, key); err != nil {
-			return err
-		}
-		return insertFiles(tx, `INSERT INTO assignment_files (assignment_id, file_path, file_content) VALUES (?, ?, ?)`, key, files)
+		return deleteOne(tx, `DELETE FROM courses WHERE course_id = ?`, id)
 	})
 	if err != nil {
-		return fmt.Errorf("saving the assignment %s: %w", key, err)
+		return fmt.Errorf("deleting the course %s: %w", id, err)
 	}
 	return nil
 }
@@ -245,8 +237,8 @@ func validateCourse(co *Course) error {
 }
 
 // validateAssignment returns an error joining everything that is wrong with an
-// assignment.
-func validateAssignment(a *Assignment) error {
+// assignment and its figures.
+func validateAssignment(a *Assignment, files map[string][]byte) error {
 	var errs []error
 	add := func(format string, args ...any) {
 		errs = append(errs, fmt.Errorf("assignment %q: "+format, append([]any{a.Key()}, args...)...))
@@ -258,7 +250,7 @@ func validateAssignment(a *Assignment) error {
 		add("title is required")
 	}
 	if a.Due.IsZero() {
-		add("due is required (a TOML datetime with offset, e.g. 2026-12-20T23:59:00-05:00)")
+		add("due is required")
 	}
 	switch a.Num.(type) {
 	case nil, int64, string:
@@ -266,7 +258,7 @@ func validateAssignment(a *Assignment) error {
 		add("num must be an integer or a string")
 	}
 	if len(a.Problems) == 0 {
-		add("at least one [[problems]] entry is required")
+		add("at least one problem is required")
 	} else if !slices.ContainsFunc(a.Problems, func(p Problem) bool { return !p.Bonus }) {
 		add("at least one problem must not be a bonus")
 	}
@@ -294,6 +286,12 @@ func validateAssignment(a *Assignment) error {
 		}
 		if !bracketsBalanced(p.Statement) {
 			add("%s: statement has unbalanced [ ] brackets", where)
+		}
+	}
+	for path := range files {
+		// Figures are written to disk under their paths to compile the statements.
+		if !fs.ValidPath(path) || path == "." {
+			add("figure %q: the path must be relative, without \"..\"", path)
 		}
 	}
 	return errors.Join(errs...)

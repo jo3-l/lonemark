@@ -56,19 +56,14 @@ func newTestSite(t *testing.T) *testSite {
 	if err := d.SaveCourse(&db.Course{ID: "c", Name: "Course"}); err != nil {
 		t.Fatal(err)
 	}
-	site.saveAssignment(1, "Original statement.")
-	return site
-}
-
-func (site *testSite) saveAssignment(num int64, statement string) {
-	site.t.Helper()
-	err := site.db.SaveAssignment(&db.Assignment{
-		ID: "a", Course: &db.Course{ID: "c"}, Title: "Homework", Num: num, Due: testDue,
-		Problems: []db.Problem{{ID: "1", Points: 4, Statement: statement}},
-	}, nil)
+	err = d.CreateAssignment(&db.Assignment{
+		ID: "a", Course: &db.Course{ID: "c"}, Title: "Homework", Num: int64(1), Due: testDue,
+		Problems: []db.Problem{{ID: "1", Points: 4, Statement: "Original statement."}},
+	}, nil, site.now)
 	if err != nil {
-		site.t.Fatal(err)
+		t.Fatal(err)
 	}
+	return site
 }
 
 func (site *testSite) get(path string) *httptest.ResponseRecorder {
@@ -126,7 +121,13 @@ func TestEditedAfterSubmitting(t *testing.T) {
 	site.expect("submitted", []string{"My complete answer", "Original statement"}, nil)
 
 	// The submission still has the old number in its header.
-	site.saveAssignment(22, "Edited statement.")
+	err := site.db.UpdateAssignment("c/a", func(a *db.Assignment, _ map[string][]byte) error {
+		a.Num, a.Problems[0].Statement = int64(22), "Edited statement."
+		return nil
+	}, site.now)
+	if err != nil {
+		t.Fatal(err)
+	}
 	has := []string{"My complete answer", "Edited statement"}
 	hasNot := []string{"Original statement", "Could not read", "couldn't be rendered"}
 	site.expect("open", append(has, `class="sb tbd"`), hasNot)
