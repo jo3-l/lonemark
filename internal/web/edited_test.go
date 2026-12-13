@@ -21,7 +21,6 @@ import (
 	"github.com/jo3-l/lonemark/internal/db"
 	"github.com/jo3-l/lonemark/internal/llmgrader"
 	"github.com/jo3-l/lonemark/internal/typstcommon"
-	"github.com/jo3-l/lonemark/internal/typsthtml"
 )
 
 // Editing an assignment's file after submitting keeps the answers, which are
@@ -59,11 +58,7 @@ func TestEditedAfterSubmitting(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer d.Close()
-	common, err := typsthtml.ReadTree(typstcommon.Files())
-	if err != nil {
-		t.Fatal(err)
-	}
-	renderer, err := NewTypstRenderer("typst", filepath.Join(dir, "cache"), common)
+	renderer, err := NewTypstRenderer("typst", filepath.Join(dir, "cache"), typstcommon.Files())
 	if err != nil {
 		t.Fatal(err)
 	}

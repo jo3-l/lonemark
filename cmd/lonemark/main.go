@@ -104,13 +104,9 @@ func loadConfig(home string) (*config.Config, error) {
 
 // newRenderer starts a renderer for the configured typst and typst-common.
 func newRenderer(cfg *config.Config, cacheDir string) (*typsthtml.Renderer, error) {
-	files := typstcommon.Files()
+	typstCommon := typstcommon.Files()
 	if cfg.TypstCommon != "" {
-		files = os.DirFS(cfg.TypstCommon)
+		typstCommon = os.DirFS(cfg.TypstCommon)
 	}
-	common, err := typsthtml.ReadTree(files)
-	if err != nil {
-		return nil, fmt.Errorf("reading typst-common: %w", err)
-	}
-	return web.NewTypstRenderer(cfg.Typst, cacheDir, common)
+	return web.NewTypstRenderer(cfg.Typst, cacheDir, typstCommon)
 }

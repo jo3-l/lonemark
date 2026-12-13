@@ -4,6 +4,7 @@ import (
 	"context"
 	_ "embed"
 	"fmt"
+	"io/fs"
 	"strings"
 
 	"github.com/jo3-l/lonemark/internal/answerfile"
@@ -20,14 +21,44 @@ const htmlHeader = `#import "assignment-template-html.typ": *; #show: lm-rules`
 var assignmentTemplateHTML []byte
 
 // NewTypstRenderer starts a renderer for the site's Typst: typstBin is the
-// binary, common the course's typst-common files (by path inside that
-// folder), and rendered fragments are cached under cacheDir.
-func NewTypstRenderer(typstBin, cacheDir string, common map[string][]byte) (*typsthtml.Renderer, error) {
+// binary, typstCommon the typst-common folder, and rendered fragments are
+// cached under cacheDir.
+func NewTypstRenderer(typstBin, cacheDir string, typstCommon fs.FS) (*typsthtml.Renderer, error) {
+	commonFiles, err := readTree(typstCommon)
+	if err != nil {
+		return nil, fmt.Errorf("reading typst-common: %w", err)
+	}
 	files := map[string][]byte{"assignment-template-html.typ": assignmentTemplateHTML}
-	for name, b := range common {
+	for name, b := range commonFiles {
 		files["typst-common/"+name] = b
 	}
 	return typsthtml.NewRenderer(typstBin, cacheDir, files)
+}
+
+// readTree reads every file in fsys, by path, skipping dot files and folders.
+func readTree(fsys fs.FS) (map[string][]byte, error) {
+	files := map[string][]byte{}
+	err := fs.WalkDir(fsys, ".", func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if p != "." && strings.HasPrefix(d.Name(), ".") {
+			if d.IsDir() {
+				return fs.SkipDir
+			}
+			return nil
+		}
+		if !d.Type().IsRegular() {
+			return nil
+		}
+		b, err := fs.ReadFile(fsys, p)
+		if err != nil {
+			return err
+		}
+		files[p] = b
+		return nil
+	})
+	return files, err
 }
 
 // useHTMLHeader replaces the header line of src, a filled-in template, with

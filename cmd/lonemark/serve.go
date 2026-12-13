@@ -66,7 +66,7 @@ func serve(home, addr string, logger *log.Logger) error {
 	if err != nil {
 		return err
 	}
-	logger.Printf("using %s", renderer.Version())
+	logger.Printf("using %s", renderer.TypstVersion())
 	_, err = llmgrader.NewClient(cfg.Grader)
 	if err != nil {
 		logger.Printf("submissions will wait ungraded: %v; fix %s and restart", err, filepath.Join(home, "lonemark.toml"))

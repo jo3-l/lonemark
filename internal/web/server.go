@@ -69,7 +69,7 @@ type crumb struct{ Label, Href string }
 // begin loads the content and starts a page.
 func (s *Server) begin(title string) (page, *db.Content) {
 	c, err := s.db.Content()
-	p := page{Title: title, Style: template.CSS(s.typst.Style())}
+	p := page{Title: title, Style: template.CSS(s.typst.MathCSS())}
 	if err != nil {
 		p.ContentErr = err.Error()
 	}
