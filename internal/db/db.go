@@ -1,7 +1,5 @@
-// Package db is lonemark's data store, split across
-//   - a content directory containing courses and assignments, which may be
-//     edited by hand, and
-//   - a SQLite database recording submissions, grading states, and results.
+// Package db is lonemark's data store: a SQLite database of courses,
+// assignments, submissions, grading states and results.
 package db
 
 import (
@@ -13,27 +11,16 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
-	"sync"
 	"time"
 
 	_ "modernc.org/sqlite"
 )
 
-type DB struct {
-	contentDir      string
-	conn            *sql.DB
-	onContentChange func(error)
+type DB struct{ conn *sql.DB }
 
-	mu                 sync.Mutex // guards the fields below
-	content            *Content
-	contentErr         error  // what was wrong with the content directory at its latest load
-	contentFingerprint string // of the content directory at its latest load
-}
-
-// Open returns the database made of the content in contentDir and the SQLite
-// file at path. It returns a *VersionError if the file's schema version isn't
-// the current one. Content isn't read until it's used.
-func Open(contentDir, path string) (*DB, error) {
+// Open opens the SQLite database at path. It returns a *VersionError if its
+// schema version isn't the current one.
+func Open(path string) (*DB, error) {
 	conn, err := openSQLite(path, true)
 	if err != nil {
 		return nil, err
@@ -47,7 +34,7 @@ func Open(contentDir, path string) (*DB, error) {
 		conn.Close()
 		return nil, &VersionError{path, have, len(migrations)}
 	}
-	return &DB{contentDir: contentDir, conn: conn}, nil
+	return &DB{conn}, nil
 }
 
 func (d *DB) Close() error { return d.conn.Close() }

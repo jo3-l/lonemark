@@ -15,7 +15,7 @@ func openTest(t *testing.T) *DB {
 	if created, err := CreateSQLiteDB(path); err != nil || !created {
 		t.Fatalf("Create = %v, %v", created, err)
 	}
-	d, err := Open(t.TempDir(), path)
+	d, err := Open(path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -33,14 +33,14 @@ func TestCreateKeepsExisting(t *testing.T) {
 	if created, err := CreateSQLiteDB(path); created || err != nil {
 		t.Fatalf("second Create = %v, %v", created, err)
 	}
-	d, err := Open("", path)
+	d, err := Open(path)
 	if err != nil {
 		t.Fatal(err)
 	}
 	d.Close()
 
 	missing := filepath.Join(t.TempDir(), "x.db")
-	if _, err := Open("", missing); !errors.Is(err, os.ErrNotExist) {
+	if _, err := Open(missing); !errors.Is(err, os.ErrNotExist) {
 		t.Errorf("opening a missing database: %v", err)
 	}
 	if _, err := os.Stat(missing); err == nil {

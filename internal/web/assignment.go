@@ -80,8 +80,16 @@ func (s *Server) showAssignment(w http.ResponseWriter, r *http.Request, a *db.As
 		s.serverError(w, err)
 		return
 	}
-	c, contentErr := s.db.Content()
-	pg := s.newPage(a.Title, c, contentErr)
+	figures, err := s.db.AssignmentFiles(a.Key())
+	if err != nil {
+		s.serverError(w, err)
+		return
+	}
+	pg, err := s.newPage(a.Title)
+	if err != nil {
+		s.serverError(w, err)
+		return
+	}
 	pg.Current = a.Course.ID
 	pg.Crumbs = []crumb{{"Courses", "/"}, {courseLabel(a.Course), courseHref(a.Course)}, {a.ShortName(), ""}}
 	v := assignmentView{
@@ -96,7 +104,7 @@ func (s *Server) showAssignment(w http.ResponseWriter, r *http.Request, a *db.As
 		Notice:       notice,
 		Grading:      gradingLabel(p),
 		PointsLine:   formatPoints(p.Points) + " points",
-		Problems:     s.renderProblems(r.Context(), p),
+		Problems:     s.renderProblems(r.Context(), p, figures),
 	}
 	if p.Bonus > 0 {
 		v.PointsLine += " + " + formatPoints(p.Bonus) + " bonus"

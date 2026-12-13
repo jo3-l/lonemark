@@ -9,47 +9,43 @@ import (
 // AdhocID is the pseudo-course that holds assignments not in a course.
 const AdhocID = "adhoc"
 
-// Course is courses/<id>/course.toml.
 type Course struct {
-	Name string `toml:"name"`
-	Code string `toml:"code"`
-
-	ID           string        `toml:"-"`
-	GraderPrompt string        `toml:"-"` // the course's grader.md, else the global one
-	Assignments  []*Assignment `toml:"-"` // sorted by due date
+	ID           string // "cs341"
+	Name         string
+	Code         string // "CS 341"; "" if it has none
+	GraderPrompt string // "" to use the default
 }
 
 type Problem struct {
-	ID             string  `toml:"id"`
-	Points         float64 `toml:"points"`
-	Statement      string  `toml:"statement"`
-	GradingNotes   string  `toml:"grading_notes"`
-	Bonus          bool    `toml:"bonus"`
-	ShortStatement string  `toml:"short"`
+	ID             string // "2(a)"
+	Points         float64
+	Bonus          bool
+	Statement      string // Typst markup
+	ShortStatement string // Typst markup; "" to show the statement
+	GradingNotes   string
 }
 
 // SiteStatement is the Typst markup the site shows for the problem. The
 // template and the grader always use the full statement.
 func (p *Problem) SiteStatement() string { return cmp.Or(p.ShortStatement, p.Statement) }
 
-// Assignment is <course>/<id>/assignment.toml. Code starts as the course's;
-// assignment.toml may override it.
 type Assignment struct {
-	Title        string    `toml:"title"`
-	ShortTitle   string    `toml:"short"` // for lists, e.g. "A3"; optional
-	Due          time.Time `toml:"due"`
-	Num          any       `toml:"num"` // int64 or string
-	GradingNotes string    `toml:"grading_notes"`
-	Problems     []Problem `toml:"problems"`
-	Code         string    `toml:"code"`
-
-	ID     string            `toml:"-"`
-	Course *Course           `toml:"-"`
-	Files  map[string][]byte `toml:"-"` // the folder's other files (figures), by slash-separated path
+	ID           string // "a3"
+	Course       *Course
+	Title        string
+	ShortTitle   string // for lists, e.g. "A3"; "" if it has none
+	Due          time.Time
+	Num          any    // int64 or string; nil if it has none
+	Code         string // "" to use the course's; see HeaderCode
+	GradingNotes string
+	Problems     []Problem
 }
 
 // Key identifies the assignment: "cs341/a3" or "adhoc/measure-warmup".
 func (a *Assignment) Key() string { return a.Course.ID + "/" + a.ID }
+
+// HeaderCode is the course code that the assignment's Typst header shows.
+func (a *Assignment) HeaderCode() string { return cmp.Or(a.Code, a.Course.Code) }
 
 // ShortName is the assignment's short title, or its title if it has none.
 func (a *Assignment) ShortName() string { return cmp.Or(a.ShortTitle, a.Title) }
@@ -65,36 +61,6 @@ func (a *Assignment) TotalPoints() (points, bonus float64) {
 		}
 	}
 	return
-}
-
-// Content represents course and assignment data.
-type Content struct {
-	Courses []*Course // sorted by ID with the ad-hoc pseudo-course last, if it has assignments
-
-	byKey    map[string]*Assignment
-	byCourse map[string]*Course
-}
-
-func NewContent(courses []*Course) *Content {
-	c := &Content{Courses: courses, byKey: map[string]*Assignment{}, byCourse: map[string]*Course{}}
-	for _, co := range courses {
-		c.byCourse[co.ID] = co
-		for _, a := range co.Assignments {
-			c.byKey[a.Key()] = a
-		}
-	}
-	return c
-}
-
-func (c *Content) Assignment(courseID, id string) *Assignment { return c.byKey[courseID+"/"+id] }
-func (c *Content) Course(id string) *Course                   { return c.byCourse[id] }
-
-func (c *Content) AllAssignments() []*Assignment {
-	var out []*Assignment
-	for _, co := range c.Courses {
-		out = append(out, co.Assignments...)
-	}
-	return out
 }
 
 // Submission records that a submission was made. What was submitted is in its

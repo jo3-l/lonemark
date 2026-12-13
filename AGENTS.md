@@ -1,7 +1,7 @@
 # lonemark
 
 A small local site for self-assigned, proof-based homework. Assignments are
-TOML + Typst files. The student downloads a Typst template, writes their
+written in TOML and Typst, and stored in a SQLite database. The student downloads a Typst template, writes their
 answers, and uploads the `.typ` (along with any images it uses) before the
 deadline. After the deadline an LLM grades each problem, and after a delay (plus
 jitter) the annotated work comes back. See `AUTHORING.md` for the content format.
@@ -24,8 +24,9 @@ network connection, for the Typst packages that `typst-common` uses.
 
 ```
 lonemark.toml       settings; may hold an API key
-content/            courses, assignments, grader prompts (see AUTHORING.md)
-lonemark.db         submissions, grading state and results (SQLite)
+grader.md           default grader prompt, for courses without their own
+lonemark.db         courses, assignments, submissions, grading state and
+                    results (SQLite)
 logs/llm.jsonl      every LLM call, for debugging
 cache/              rendered HTML; safe to delete
 ```
@@ -38,10 +39,10 @@ Only one server can use a folder at a time. Stop it before running `regrade` or
 ```
 internal/
   config/        lonemark.toml, read once at startup
-  db/            lonemark's data store: the entity types (model.go), the content
-                 directory (courses, assignments, prompts; reloaded on change)
-                 and a SQLite database (submissions and their answers, grading
-                 states and results). Nothing else touches either.
+  db/            lonemark's data store: the entity types (model.go) and a SQLite
+                 database of courses and assignments (content.go), submissions
+                 and their answers, grading states and results. Nothing else
+                 touches it.
   answerfile/    the file students download, fill in and hand in: the
                  generated template, and cutting a filled-in copy back into
                  answers. No file I/O.

@@ -2,8 +2,6 @@ package web
 
 import (
 	"net/http"
-	"sort"
-	"time"
 )
 
 type homeCourse struct {
@@ -14,13 +12,25 @@ type homeCourse struct {
 type dueRow struct {
 	Title, Course, Href, Left string
 	Submitted                 bool
-	due                       time.Time
 }
 
 func (s *Server) home(w http.ResponseWriter, r *http.Request) {
-	c, contentErr := s.db.Content()
-	p := s.newPage("lonemark", c, contentErr)
+	p, err := s.newPage("lonemark")
+	if err != nil {
+		s.serverError(w, err)
+		return
+	}
 	p.Crumbs = []crumb{{"Courses", ""}}
+	courses, err := s.db.Courses()
+	if err != nil {
+		s.serverError(w, err)
+		return
+	}
+	assignments, err := s.db.AllAssignments()
+	if err != nil {
+		s.serverError(w, err)
+		return
+	}
 	data := struct {
 		page
 		Due     []dueRow
@@ -28,26 +38,26 @@ func (s *Server) home(w http.ResponseWriter, r *http.Request) {
 	}{page: p}
 
 	now := s.Now()
-	for _, co := range c.Courses {
-		data.Courses = append(data.Courses, homeCourse{
-			Code: co.Code, Name: courseName(co), Href: courseHref(co), Count: len(co.Assignments),
-		})
-		for _, a := range co.Assignments {
-			if !now.Before(a.Due) {
-				continue
-			}
-			latest, err := s.db.LatestSubmission(a.Key())
-			if err != nil {
-				s.serverError(w, err)
-				return
-			}
-			data.Due = append(data.Due, dueRow{
-				Title: a.Title, Course: courseLabel(co), Href: assignmentHref(a),
-				Left: timeLeft(a.Due.Sub(now)), due: a.Due,
-				Submitted: latest != nil,
-			})
+	assignmentCounts := map[string]int{} // by course ID
+	for _, a := range assignments {
+		assignmentCounts[a.Course.ID]++
+		if !now.Before(a.Due) {
+			continue
 		}
+		latest, err := s.db.LatestSubmission(a.Key())
+		if err != nil {
+			s.serverError(w, err)
+			return
+		}
+		data.Due = append(data.Due, dueRow{
+			Title: a.Title, Course: courseLabel(a.Course), Href: assignmentHref(a),
+			Left: timeLeft(a.Due.Sub(now)), Submitted: latest != nil,
+		})
 	}
-	sort.Slice(data.Due, func(i, j int) bool { return data.Due[i].due.Before(data.Due[j].due) })
+	for _, co := range courses {
+		data.Courses = append(data.Courses, homeCourse{
+			Code: co.Code, Name: courseName(co), Href: courseHref(co), Count: assignmentCounts[co.ID],
+		})
+	}
 	s.render(w, http.StatusOK, "home.html", data)
 }

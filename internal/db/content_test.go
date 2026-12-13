@@ -1,126 +1,225 @@
 package db
 
 import (
-	"os"
-	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
-func writeTree(t *testing.T, files map[string]string) string {
-	dir := t.TempDir()
-	for name, body := range files {
-		p := filepath.Join(dir, filepath.FromSlash(name))
-		os.MkdirAll(filepath.Dir(p), 0o755)
-		if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
+// validAssignment returns an assignment of co with every optional field left out.
+func validAssignment(co *Course, id string, due time.Time) *Assignment {
+	return &Assignment{ID: id, Course: co, Title: "A1", Due: due,
+		Problems: []Problem{{ID: "1", Points: 5, Statement: "Prove it."}}}
+}
+
+// addTestAssignment saves the course c and its assignment a.
+func addTestAssignment(t *testing.T, d *DB) *Assignment {
+	t.Helper()
+	co := &Course{ID: "c", Name: "Course"}
+	if err := d.SaveCourse(co); err != nil {
+		t.Fatal(err)
+	}
+	a := validAssignment(co, "a", t0)
+	if err := d.SaveAssignment(a, nil); err != nil {
+		t.Fatal(err)
+	}
+	return a
+}
+
+func TestContentRoundTrip(t *testing.T) {
+	d := openTest(t)
+	co := &Course{ID: "cs341", Name: "CS 341: Algorithms", Code: "CS 341", GraderPrompt: "Be fair."}
+	if err := d.SaveCourse(co); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := d.Course("cs341"); err != nil || !reflect.DeepEqual(got, co) {
+		t.Errorf("course = %+v, %v; want %+v", got, err, co)
+	}
+	full := &Assignment{
+		ID: "a3", Course: co, Title: "Assignment 3", ShortTitle: "A3", Due: t0, Num: int64(3),
+		Code: "CS 341E", GradingNotes: "Be strict.",
+		// The problems aren't in the order their IDs sort.
+		Problems: []Problem{
+			{ID: "10", Points: 2.5, Statement: "'''\\ \"x\"\n", ShortStatement: "Short", GradingNotes: "Note"},
+			{ID: "2(a)", Points: 5, Bonus: true, Statement: "Prove it."},
+		},
+	}
+	files := map[string][]byte{"figs/tree.svg": []byte("<svg/>"), "empty": {}}
+	textNum := validAssignment(co, "a4", t0)
+	textNum.Num = "3"
+	noNum := validAssignment(&Course{ID: AdhocID, Name: "Ad hoc"}, "warmup", t0)
+	for _, tc := range []struct {
+		a     *Assignment
+		files map[string][]byte
+	}{{full, files}, {textNum, map[string][]byte{}}, {noNum, map[string][]byte{}}} {
+		if err := d.SaveAssignment(tc.a, tc.files); err != nil {
+			t.Fatal(err)
+		}
+		if got, err := d.Assignment(tc.a.Key()); err != nil || !reflect.DeepEqual(got, tc.a) {
+			t.Errorf("assignment = %+v, %v; want %+v", got, err, tc.a)
+		}
+		if got, err := d.AssignmentFiles(tc.a.Key()); err != nil || !reflect.DeepEqual(got, tc.files) {
+			t.Errorf("files of %s = %v, %v; want %v", tc.a.Key(), got, err, tc.files)
+		}
+	}
+
+	if co, err := d.Course("none"); co != nil || err != nil {
+		t.Errorf("missing course = %+v, %v", co, err)
+	}
+	if a, err := d.Assignment("cs341/none"); a != nil || err != nil {
+		t.Errorf("missing assignment = %+v, %v", a, err)
+	}
+}
+
+func TestListContent(t *testing.T) {
+	d := openTest(t)
+	courseIDs := func() []string {
+		t.Helper()
+		courses, err := d.Courses()
+		if err != nil {
+			t.Fatal(err)
+		}
+		var ids []string
+		for _, co := range courses {
+			ids = append(ids, co.ID)
+		}
+		return ids
+	}
+	if got := courseIDs(); len(got) > 0 {
+		t.Errorf("a new database has the courses %v", got)
+	}
+	b, z := &Course{ID: "b", Name: "B"}, &Course{ID: "z", Name: "Z"}
+	for _, co := range []*Course{z, b} {
+		if err := d.SaveCourse(co); err != nil {
 			t.Fatal(err)
 		}
 	}
-	return dir
+	for _, a := range []*Assignment{
+		validAssignment(b, "late", t0.Add(time.Hour)),
+		validAssignment(b, "tied2", t0),
+		validAssignment(b, "tied1", t0),
+		validAssignment(&Course{ID: AdhocID}, "w", t0.Add(time.Minute)),
+	} {
+		if err := d.SaveAssignment(a, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got, want := courseIDs(), []string{"b", "z", AdhocID}; !slices.Equal(got, want) {
+		t.Errorf("courses = %v, want %v", got, want)
+	}
+
+	keys := func(assignments []*Assignment, err error) []string {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+		var keys []string
+		for _, a := range assignments {
+			keys = append(keys, a.Key())
+		}
+		return keys
+	}
+	if got, want := keys(d.Assignments("b")), []string{"b/tied1", "b/tied2", "b/late"}; !slices.Equal(got, want) {
+		t.Errorf("assignments of b = %v, want %v", got, want)
+	}
+	if got := keys(d.Assignments("z")); len(got) > 0 {
+		t.Errorf("assignments of z = %v", got)
+	}
+	if got, want := keys(d.AllAssignments()), []string{"b/tied1", "b/tied2", "adhoc/w", "b/late"}; !slices.Equal(got, want) {
+		t.Errorf("all assignments = %v, want %v", got, want)
+	}
 }
 
-// assignment is a valid assignment.toml, with extra top-level keys.
-func assignment(extra string) string {
-	return extra + validAssignment
-}
-
-const validAssignment = `
-title = "A1"
-due = 2026-12-20T23:59:00-05:00
-[[problems]]
-id = "1"
-points = 5
-statement = "Prove it."
-`
-
-func TestLoadInheritance(t *testing.T) {
-	dir := writeTree(t, map[string]string{
-		"grader.md": "global prompt",
-		"courses/cs/course.toml": `
-name = "CS 1: Intro"
-code = "CS 1"`,
-		"courses/cs/grader.md":          "course prompt",
-		"courses/cs/a1/assignment.toml": assignment(""),
-		"adhoc/w/assignment.toml":       assignment(`code = "Warm-up"`),
-		"adhoc/w/figs/tree.svg":         "<svg/>",
-		"adhoc/w/.DS_Store":             "junk",
-	})
-	c, err := LoadContent(dir)
+// Saving a course or an assignment again replaces it, and keeps what belongs
+// to it.
+func TestReplaceContent(t *testing.T) {
+	d := openTest(t)
+	a := addTestAssignment(t, d)
+	if err := d.SaveAssignment(a, map[string][]byte{"old.svg": []byte("old")}); err != nil {
+		t.Fatal(err)
+	}
+	sub, err := d.SaveSubmission("c/a", &SubmissionContent{}, t0)
 	if err != nil {
 		t.Fatal(err)
 	}
-	a := c.Assignment("cs", "a1")
-	if a == nil || a.Code != "CS 1" {
-		t.Fatalf("course assignment: %+v", a)
+	state := &AssignmentGradingState{GradedSubmission: &sub, GradingStartedAt: t0, ScheduledReturnAt: t0,
+		Problems: []*ProblemGradingState{{ProblemID: "1"}}}
+	if err := d.StartGrading("c/a", state); err != nil {
+		t.Fatal(err)
 	}
-	if a.Course.GraderPrompt != "course prompt" {
-		t.Errorf("course prompt: %q", a.Course.GraderPrompt)
+
+	a.Title, a.Problems = "Edited", []Problem{{ID: "9", Points: 1, Statement: "New."}}
+	if err := d.SaveAssignment(a, map[string][]byte{"new.svg": []byte("new")}); err != nil {
+		t.Fatal(err)
 	}
-	w := c.Assignment(AdhocID, "w")
-	if w == nil || w.Code != "Warm-up" || w.Course.GraderPrompt != "global prompt" {
-		t.Fatalf("ad-hoc assignment: %+v", w)
+	a.Course.Name = "Renamed"
+	if err := d.SaveCourse(a.Course); err != nil {
+		t.Fatal(err)
 	}
-	if len(w.Files) != 1 || string(w.Files["figs/tree.svg"]) != "<svg/>" {
-		t.Errorf("ad-hoc files: %v", w.Files)
+	if got, err := d.Assignment("c/a"); err != nil || !reflect.DeepEqual(got, a) {
+		t.Errorf("assignment = %+v, %v; want %+v", got, err, a)
+	}
+	if files, err := d.AssignmentFiles("c/a"); err != nil || len(files) != 1 || string(files["new.svg"]) != "new" {
+		t.Errorf("files = %v, %v", files, err)
+	}
+	if latest, err := d.LatestSubmission("c/a"); err != nil || latest == nil || *latest != sub {
+		t.Errorf("latest submission = %+v, %v; want %+v", latest, err, sub)
+	}
+	if got, err := d.GradingState("c/a"); err != nil || !reflect.DeepEqual(got, state) {
+		t.Errorf("grading state = %+v, %v; want %+v", got, err, state)
 	}
 }
 
-func TestLoadErrors(t *testing.T) {
-	dir := writeTree(t, map[string]string{
-		"courses/cs/course.toml":        `name = "CS"`,
-		"courses/graded/course.toml":    "name = \"G\"\n[grader]\nmodel = \"m\"",
-		"courses/delayed/course.toml":   "name = \"D\"\ngrade_delay = \"3h\"",
-		"courses/nameless/course.toml":  `code = "X"`,
-		"courses/cs/a1/assignment.toml": assignment(`grade_delay = "1h"`),
-		"courses/cs/a2/assignment.toml": strings.Replace(assignment(""), `points = 5`, `points = 0.3`, 1),
-		"courses/cs/a3/assignment.toml": assignment("typo = 1"),
-		"courses/cs/a4/assignment.toml": assignment(""),
-		"courses/cs/a5/assignment.toml": assignment("") + "bonus = true",
-	})
-	c, err := LoadContent(dir)
+// Every mistake is reported, and nothing is stored.
+func TestInvalidContent(t *testing.T) {
+	d := openTest(t)
+	for _, tc := range []struct {
+		co   Course
+		want []string
+	}{
+		{Course{ID: "Bad ID"}, []string{"must match", "name is required"}},
+		{Course{ID: AdhocID, Name: "Mine"}, []string{"reserved"}},
+	} {
+		expectErrors(t, d.SaveCourse(&tc.co), tc.want)
+	}
+
+	co := &Course{ID: "c", Name: "Course"}
+	if err := d.SaveCourse(co); err != nil {
+		t.Fatal(err)
+	}
+	expectErrors(t, d.SaveAssignment(&Assignment{ID: "Bad ID", Course: co, Num: 1.5}, nil),
+		[]string{"must match", "title is required", "due is required", "num must be", "at least one [[problems]]"})
+	bad := validAssignment(co, "a", t0)
+	bad.Problems = []Problem{
+		{ID: "1", Points: 0.3, Statement: "[", Bonus: true},
+		{ID: "1", Points: 1, ShortStatement: " ", Bonus: true},
+		{ID: "a b", Points: 1, Statement: "x", Bonus: true},
+	}
+	expectErrors(t, d.SaveAssignment(bad, nil), []string{"must not be a bonus", "half points", "unbalanced",
+		"duplicate id", "statement is required", "short is blank", "use only letters"})
+	if all, err := d.AllAssignments(); err != nil || len(all) > 0 {
+		t.Errorf("stored %v, %v", all, err)
+	}
+
+	if err := d.SaveAssignment(validAssignment(&Course{ID: "none"}, "a", t0), nil); err == nil {
+		t.Error("saved an assignment of an unknown course")
+	}
+	if _, err := d.SaveSubmission("c/none", &SubmissionContent{}, t0); err == nil {
+		t.Error("saved a submission to an unknown assignment")
+	}
+}
+
+func expectErrors(t *testing.T, err error, want []string) {
+	t.Helper()
 	if err == nil {
-		t.Fatal("expected errors")
+		t.Errorf("no error; want %q", want)
+		return
 	}
-	for _, want := range []string{"grader.md: missing", "half points", "must not be a bonus", "unknown keys: typo", "unknown keys: grader", "unknown keys: grade_delay", "name is required"} {
-		if !strings.Contains(err.Error(), want) {
-			t.Errorf("errors don't mention %q:\n%v", want, err)
+	for _, msg := range want {
+		if !strings.Contains(err.Error(), msg) {
+			t.Errorf("the error doesn't mention %q:\n%v", msg, err)
 		}
-	}
-	if c.Course("graded") != nil || c.Course("delayed") != nil {
-		t.Error("a course with [grader] or grade_delay was loaded")
-	}
-	if c.Course("nameless") != nil {
-		t.Error("a course without a name was loaded")
-	}
-	if got := len(c.Course("cs").Assignments); got != 1 {
-		t.Errorf("%d valid assignments loaded, want 1 (a1 sets grade_delay)", got)
-	}
-}
-
-func TestCreateContentDir(t *testing.T) {
-	dir := filepath.Join(t.TempDir(), "content")
-	prompt := filepath.Join(dir, "grader.md")
-	want := []string{dir, filepath.Join(dir, "courses"), filepath.Join(dir, "adhoc"), prompt}
-	if created, err := CreateContentDir(dir, "default"); err != nil || !slices.Equal(created, want) {
-		t.Fatalf("CreateContentDir = %v, %v; want %v", created, err, want)
-	}
-	if _, err := LoadContent(dir); err != nil {
-		t.Errorf("the new content is invalid: %v", err)
-	}
-
-	// Only what's missing is made again.
-	if err := os.WriteFile(prompt, []byte("mine"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	adhoc := filepath.Join(dir, "adhoc")
-	if err := os.Remove(adhoc); err != nil {
-		t.Fatal(err)
-	}
-	if created, err := CreateContentDir(dir, "default"); err != nil || !slices.Equal(created, []string{adhoc}) {
-		t.Errorf("second CreateContentDir = %v, %v", created, err)
-	}
-	if b, _ := os.ReadFile(prompt); string(b) != "mine" {
-		t.Errorf("the prompt was overwritten: %q", b)
 	}
 }

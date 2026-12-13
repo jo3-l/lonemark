@@ -3,13 +3,11 @@ package web
 import (
 	"bytes"
 	"context"
-	"fmt"
 	"io"
 	"log"
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
@@ -29,9 +27,8 @@ var testDue = time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
 // database and typst.
 type testSite struct {
 	*Server
-	t          *testing.T
-	contentDir string
-	now        time.Time // starts an hour before testDue
+	t   *testing.T
+	now time.Time // starts an hour before testDue
 }
 
 func newTestSite(t *testing.T) *testSite {
@@ -40,16 +37,12 @@ func newTestSite(t *testing.T) *testSite {
 		t.Skip("typst not installed")
 	}
 	dir := t.TempDir()
-	site := &testSite{t: t, contentDir: filepath.Join(dir, "content"), now: testDue.Add(-time.Hour)}
-	site.writeContent("grader.md", "Grade.")
-	site.writeContent("courses/c/course.toml", `name = "Course"`)
-	site.writeAssignment(1, "Original statement.")
-
+	site := &testSite{t: t, now: testDue.Add(-time.Hour)}
 	dbPath := filepath.Join(dir, "lonemark.db")
 	if _, err := db.CreateSQLiteDB(dbPath); err != nil {
 		t.Fatal(err)
 	}
-	d, err := db.Open(site.contentDir, dbPath)
+	d, err := db.Open(dbPath)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -60,25 +53,22 @@ func newTestSite(t *testing.T) *testSite {
 	}
 	site.Server = NewServer(d, renderer, log.New(io.Discard, "", 0))
 	site.Now = func() time.Time { return site.now }
+	if err := d.SaveCourse(&db.Course{ID: "c", Name: "Course"}); err != nil {
+		t.Fatal(err)
+	}
+	site.saveAssignment(1, "Original statement.")
 	return site
 }
 
-func (site *testSite) writeContent(name, body string) {
+func (site *testSite) saveAssignment(num int64, statement string) {
 	site.t.Helper()
-	p := filepath.Join(site.contentDir, name)
-	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+	err := site.db.SaveAssignment(&db.Assignment{
+		ID: "a", Course: &db.Course{ID: "c"}, Title: "Homework", Num: num, Due: testDue,
+		Problems: []db.Problem{{ID: "1", Points: 4, Statement: statement}},
+	}, nil)
+	if err != nil {
 		site.t.Fatal(err)
 	}
-	if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
-		site.t.Fatal(err)
-	}
-}
-
-func (site *testSite) writeAssignment(num int, statement string) {
-	site.t.Helper()
-	site.writeContent("courses/c/a/assignment.toml", fmt.Sprintf(
-		"title = \"Homework\"\nnum = %d\ndue = %s\n[[problems]]\nid = \"1\"\npoints = 4\nstatement = %q\n",
-		num, testDue.Format(time.RFC3339), statement))
 }
 
 func (site *testSite) get(path string) *httptest.ResponseRecorder {
@@ -90,11 +80,11 @@ func (site *testSite) get(path string) *httptest.ResponseRecorder {
 // submit uploads the assignment's template with answer filled in.
 func (site *testSite) submit(answer string) *httptest.ResponseRecorder {
 	site.t.Helper()
-	c, err := site.db.Content()
+	a, err := site.db.Assignment("c/a")
 	if err != nil {
 		site.t.Fatal(err)
 	}
-	src := strings.Replace(answerfile.Template(c.Assignment("c", "a")), answerfile.EmptySolution, "#solution["+answer+"]", 1)
+	src := strings.Replace(answerfile.Template(a), answerfile.EmptySolution, "#solution["+answer+"]", 1)
 	var form bytes.Buffer
 	mw := multipart.NewWriter(&form)
 	fw, _ := mw.CreateFormFile("files", "hw.typ")
@@ -126,7 +116,7 @@ func (site *testSite) expect(when string, has, hasNot []string) {
 	}
 }
 
-// Editing an assignment's file after submitting keeps the answers, which are
+// Editing an assignment after submitting keeps the answers, which are
 // shown and graded with the current version. Grading uses the fake LLM.
 func TestEditedAfterSubmitting(t *testing.T) {
 	site := newTestSite(t)
@@ -136,7 +126,7 @@ func TestEditedAfterSubmitting(t *testing.T) {
 	site.expect("submitted", []string{"My complete answer", "Original statement"}, nil)
 
 	// The submission still has the old number in its header.
-	site.writeAssignment(22, "Edited statement.")
+	site.saveAssignment(22, "Edited statement.")
 	has := []string{"My complete answer", "Edited statement"}
 	hasNot := []string{"Original statement", "Could not read", "couldn't be rendered"}
 	site.expect("open", append(has, `class="sb tbd"`), hasNot)
@@ -145,7 +135,7 @@ func TestEditedAfterSubmitting(t *testing.T) {
 	site.expect("closed", append(has, `class="sb tbd"`), hasNot)
 
 	cfg := &config.Config{Grader: config.GraderConfig{Provider: "fake", MaxCallsPerProblem: 3}}
-	g := llmgrader.NewWorker(site.db, cfg, site.log, io.Discard)
+	g := llmgrader.NewWorker(site.db, cfg, "Grade.", site.log, io.Discard)
 	g.Now = site.Now
 	if next, _ := g.GradeDueAssignments(context.Background(), 0); !next.IsZero() {
 		t.Fatalf("grading didn't finish; next = %v", next)

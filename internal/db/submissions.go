@@ -42,30 +42,12 @@ func (d *DB) SubmissionContent(submissionID int64) (*SubmissionContent, error) {
 	if err != nil {
 		return nil, fmt.Errorf("parsing the answers of submission %d: %w", submissionID, err)
 	}
-	content.Files, err = d.submissionFiles(submissionID)
+	content.Files, err = d.queryFiles(`SELECT file_path, file_content FROM submission_files
+		WHERE submission_id = ?`, submissionID)
 	if err != nil {
 		return nil, fmt.Errorf("reading the files of submission %d: %w", submissionID, err)
 	}
 	return content, nil
-}
-
-func (d *DB) submissionFiles(submissionID int64) (map[string][]byte, error) {
-	rows, err := d.conn.Query(`SELECT file_path, file_content FROM submission_files
-		WHERE submission_id = ?`, submissionID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	files := map[string][]byte{}
-	for rows.Next() {
-		var path string
-		var content []byte
-		if err := rows.Scan(&path, &content); err != nil {
-			return nil, err
-		}
-		files[path] = content
-	}
-	return files, rows.Err()
 }
 
 // SaveSubmission stores content as a new submission to an assignment, made at
@@ -86,39 +68,10 @@ func (d *DB) SaveSubmission(assignmentKey string, content *SubmissionContent, no
 		if s.ID, err = res.LastInsertId(); err != nil {
 			return err
 		}
-		for path, b := range content.Files {
-			if b == nil {
-				b = []byte{} // an empty file, not NULL
-			}
-			if _, err := tx.Exec(`INSERT INTO submission_files
-				(submission_id, file_path, file_content) VALUES (?, ?, ?)`, s.ID, path, b); err != nil {
-				return err
-			}
-		}
-		return nil
+		return insertFiles(tx, `INSERT INTO submission_files (submission_id, file_path, file_content) VALUES (?, ?, ?)`, s.ID, content.Files)
 	})
 	if err != nil {
 		return Submission{}, fmt.Errorf("saving the submission: %w", err)
 	}
 	return s, nil
-}
-
-// RecordedAssignments lists the keys of assignments that have submissions or
-// grading state, whether or not the content still has them.
-func (d *DB) RecordedAssignments() ([]string, error) {
-	rows, err := d.conn.Query(`SELECT assignment_id FROM submissions
-		UNION SELECT assignment_id FROM assignment_grading_state ORDER BY 1`)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []string
-	for rows.Next() {
-		var assignmentKey string
-		if err := rows.Scan(&assignmentKey); err != nil {
-			return nil, err
-		}
-		out = append(out, assignmentKey)
-	}
-	return out, rows.Err()
 }

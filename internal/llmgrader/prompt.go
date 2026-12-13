@@ -1,6 +1,7 @@
 package llmgrader
 
 import (
+	"cmp"
 	_ "embed"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
@@ -12,7 +13,7 @@ import (
 	"github.com/jo3-l/lonemark/internal/db"
 )
 
-// DefaultPrompt is the global grader prompt that new content starts with.
+// DefaultPrompt is the default grader prompt that a new home folder starts with.
 //
 //go:embed default-prompt.md
 var DefaultPrompt string
@@ -74,15 +75,16 @@ func otherParts(a *db.Assignment, p db.Problem) (earlier []db.Problem, multi boo
 }
 
 // buildRequest is the grading request for one problem: the course's grader
-// prompt and the assignment's notes as the system prompt; the whole
-// submission, the problem's notes, statement and answer as the user message.
+// prompt (or else defaultPrompt) and the assignment's notes as the system
+// prompt; the whole submission, the problem's notes, statement and answer as
+// the user message.
 // A part of a multi-part problem also gets the statements of the earlier
 // parts, which hold any shared setup.
 //
 // System and Context must not depend on p, or prompt caching stops working.
-func buildRequest(a *db.Assignment, p db.Problem, source, answer string) Request {
+func buildRequest(defaultPrompt string, a *db.Assignment, p db.Problem, source, answer string) Request {
 	var sys strings.Builder
-	sys.WriteString(strings.TrimSpace(a.Course.GraderPrompt) + "\n\n")
+	sys.WriteString(strings.TrimSpace(cmp.Or(a.Course.GraderPrompt, defaultPrompt)) + "\n\n")
 	if n := strings.TrimSpace(a.GradingNotes); n != "" {
 		sys.WriteString("## Notes for this assignment\n\n" + n + "\n\n")
 	}

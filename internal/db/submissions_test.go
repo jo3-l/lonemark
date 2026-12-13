@@ -8,6 +8,7 @@ import (
 
 func TestSubmissions(t *testing.T) {
 	d := openTest(t)
+	addTestAssignment(t, d)
 	up := &SubmissionContent{Source: "src", Files: map[string][]byte{"img/fig.png": []byte("png"), "empty": {}},
 		Answers: Answers{Preamble: "pre", ByProblem: map[string]string{"1": "", "2(a)": "#solution[ok]"}}}
 	second, err := d.SaveSubmission("c/a", up, t0.Add(time.Minute))

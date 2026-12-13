@@ -36,7 +36,7 @@ func regrade(home string, assignmentKey string) error {
 		return err
 	}
 	defer unlock()
-	d, err := db.Open(filepath.Join(home, "content"), filepath.Join(home, "lonemark.db"))
+	d, err := db.Open(filepath.Join(home, "lonemark.db"))
 	if err != nil {
 		return err
 	}
@@ -60,7 +60,7 @@ func retryGrading(home string, assignmentKey string) error {
 		return err
 	}
 	defer unlock()
-	d, err := db.Open(filepath.Join(home, "content"), filepath.Join(home, "lonemark.db"))
+	d, err := db.Open(filepath.Join(home, "lonemark.db"))
 	if err != nil {
 		return err
 	}

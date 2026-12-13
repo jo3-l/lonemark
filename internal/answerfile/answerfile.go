@@ -31,8 +31,8 @@ func Template(a *db.Assignment) string {
 // HeaderLine is the line of the template that sets up its paged layout.
 func HeaderLine(a *db.Assignment) string {
 	var args []string
-	if a.Code != "" {
-		args = append(args, "course: "+strconv.Quote(a.Code))
+	if code := a.HeaderCode(); code != "" {
+		args = append(args, "course: "+strconv.Quote(code))
 	}
 	switch n := a.Num.(type) {
 	case int64:

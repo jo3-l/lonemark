@@ -26,17 +26,16 @@ func TestStoppingWaitsForRequests(t *testing.T) {
 		<-finish
 		io.WriteString(w, "saved")
 	})
-	dir := t.TempDir() // nothing to grade
-	dbPath := filepath.Join(dir, "lonemark.db")
+	dbPath := filepath.Join(t.TempDir(), "lonemark.db") // nothing to grade
 	if _, err := db.CreateSQLiteDB(dbPath); err != nil {
 		t.Fatal(err)
 	}
-	d, err := db.Open(filepath.Join(dir, "content"), dbPath)
+	d, err := db.Open(dbPath)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer d.Close()
-	grader := llmgrader.NewWorker(d, &config.Config{}, log.New(io.Discard, "", 0), io.Discard)
+	grader := llmgrader.NewWorker(d, &config.Config{}, "", log.New(io.Discard, "", 0), io.Discard)
 
 	stopped := make(chan error, 1)
 	go func() { stopped <- runUntilSignal(ln, handler, grader) }()

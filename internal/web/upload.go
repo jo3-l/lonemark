@@ -30,13 +30,18 @@ func (s *Server) downloadTemplate(w http.ResponseWriter, r *http.Request) {
 	if a.Course.ID == db.AdhocID {
 		name = a.ID
 	}
-	if len(a.Files) == 0 {
+	figures, err := s.db.AssignmentFiles(a.Key())
+	if err != nil {
+		s.serverError(w, err)
+		return
+	}
+	if len(figures) == 0 {
 		w.Header().Set("content-type", "text/plain; charset=utf-8")
 		w.Header().Set("content-disposition", fmt.Sprintf(`attachment; filename="%s.typ"`, name))
 		io.WriteString(w, answerfile.Template(a))
 		return
 	}
-	b, err := templateZip(name, a)
+	b, err := templateZip(name, a, figures)
 	if err != nil {
 		s.serverError(w, err)
 		return
@@ -48,8 +53,8 @@ func (s *Server) downloadTemplate(w http.ResponseWriter, r *http.Request) {
 
 // templateZip is a zip of the template (as name.typ) and the assignment's
 // figures, inside a folder called name.
-func templateZip(name string, a *db.Assignment) ([]byte, error) {
-	files := mergeFiles(a.Files, map[string][]byte{name + ".typ": []byte(answerfile.Template(a))})
+func templateZip(name string, a *db.Assignment, figures map[string][]byte) ([]byte, error) {
+	files := mergeFiles(figures, map[string][]byte{name + ".typ": []byte(answerfile.Template(a))})
 	var buf bytes.Buffer
 	zw := zip.NewWriter(&buf)
 	for _, p := range slices.Sorted(maps.Keys(files)) {
@@ -73,8 +78,13 @@ func (s *Server) submit(w http.ResponseWriter, r *http.Request) {
 	if a == nil {
 		return
 	}
+	figures, err := s.db.AssignmentFiles(a.Key())
+	if err != nil {
+		s.serverError(w, err)
+		return
+	}
 	r.Body = http.MaxBytesReader(w, r.Body, maxUploadBytes)
-	up, err := s.checkUpload(r, a, s.Now())
+	up, err := s.checkUpload(r, a, figures, s.Now())
 	// Receiving and compiling the upload takes time. If the deadline passed
 	// meanwhile, grading may have started without this submission.
 	now := s.Now()
@@ -91,9 +101,9 @@ func (s *Server) submit(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, assignmentHref(a)+"?ok#submit", http.StatusSeeOther)
 }
 
-// checkUpload reads and validates an upload. Its errors are shown to the
-// student as they are.
-func (s *Server) checkUpload(r *http.Request, a *db.Assignment, now time.Time) (*db.SubmissionContent, error) {
+// checkUpload reads and validates an upload. figures are the assignment's, which
+// answers may use. Its errors are shown to the student as they are.
+func (s *Server) checkUpload(r *http.Request, a *db.Assignment, figures map[string][]byte, now time.Time) (*db.SubmissionContent, error) {
 	if !now.Before(a.Due) {
 		return nil, errors.New("Submissions closed at the deadline.")
 	}
@@ -115,7 +125,7 @@ func (s *Server) checkUpload(r *http.Request, a *db.Assignment, now time.Time) (
 	// The whole submission must compile (as HTML, like every render).
 	_, err = s.typst.RenderHTML(r.Context(), typsthtml.Job{
 		Source: useHTMLHeader(up.Source),
-		Files:  mergeFiles(a.Files, up.Files),
+		Files:  mergeFiles(figures, up.Files),
 	})
 	if err != nil {
 		return nil, fmt.Errorf("It doesn't compile:\n%v", err)

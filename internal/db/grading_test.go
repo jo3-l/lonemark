@@ -9,6 +9,7 @@ import (
 
 func TestGradingState(t *testing.T) {
 	d := openTest(t)
+	addTestAssignment(t, d)
 	if st, err := d.GradingState("c/a"); st != nil || err != nil {
 		t.Fatalf("missing state: %+v, %v", st, err)
 	}
@@ -117,8 +118,8 @@ func TestGradingState(t *testing.T) {
 	if st, err := d.GradingState("c/a"); st != nil || err != nil {
 		t.Errorf("after deleting: %+v, %v", st, err)
 	}
-	if got, err := d.RecordedAssignments(); err != nil || !reflect.DeepEqual(got, []string{"c/a"}) {
-		t.Errorf("recorded = %v, %v; the submission should remain", got, err)
+	if latest, err := d.LatestSubmission("c/a"); err != nil || latest == nil {
+		t.Errorf("latest submission = %v, %v; it should remain", latest, err)
 	}
 }
 

@@ -27,11 +27,11 @@ const (
 // Worker grades assignments in the background, after their deadlines,
 // keeping its state and results in the database.
 type Worker struct {
-	db         *db.DB
-	cfg        *config.Config
-	log        *log.Logger
-	llmCallLog io.Writer
-	kick       chan struct{}
+	db            *db.DB
+	cfg           *config.Config
+	defaultPrompt string // for courses without their own
+	log           *log.Logger
+	llmCallLog    io.Writer
 
 	// Overridable for tests.
 	Now       func() time.Time
@@ -39,22 +39,14 @@ type Worker struct {
 }
 
 // NewWorker returns a worker that grades what's in d. cfg selects the LLM and
-// the delay before results are returned. Every LLM call is written to
-// llmCallLog as a line of JSON.
-func NewWorker(d *db.DB, cfg *config.Config, logger *log.Logger, llmCallLog io.Writer) *Worker {
+// the delay before results are returned. defaultPrompt is the grader prompt for
+// courses without their own. Every LLM call is written to llmCallLog as a line
+// of JSON.
+func NewWorker(d *db.DB, cfg *config.Config, defaultPrompt string, logger *log.Logger, llmCallLog io.Writer) *Worker {
 	return &Worker{
-		db: d, cfg: cfg, log: logger, llmCallLog: llmCallLog,
-		kick:      make(chan struct{}, 1),
+		db: d, cfg: cfg, defaultPrompt: defaultPrompt, log: logger, llmCallLog: llmCallLog,
 		Now:       time.Now,
 		NewClient: NewClient,
-	}
-}
-
-// Kick makes Run recheck deadlines soon, e.g. after content changed.
-func (w *Worker) Kick() {
-	select {
-	case w.kick <- struct{}{}:
-	default:
 	}
 }
 
@@ -69,7 +61,6 @@ func (w *Worker) Run(ctx context.Context) {
 		select {
 		case <-ctx.Done():
 			return
-		case <-w.kick:
 		case <-timer.C:
 		}
 		nextRun, failed := w.GradeDueAssignments(ctx, failedRuns)
@@ -97,13 +88,17 @@ func (w *Worker) Run(ctx context.Context) {
 // may fix; in such case the delay until nextRun is computed dynamically based
 // on the number of previously failed runs.
 func (w *Worker) GradeDueAssignments(ctx context.Context, prevFailedRuns int) (nextRun time.Time, failed bool) {
-	c, _ := w.db.Content()
+	assignments, err := w.db.AllAssignments()
+	if err != nil {
+		w.log.Printf("grader: %v (will retry)", err)
+		return w.Now().Add(retryDelay(prevFailedRuns)), true
+	}
 	updateNextRun := func(t time.Time) {
 		if nextRun.IsZero() || t.Before(nextRun) {
 			nextRun = t
 		}
 	}
-	for _, assignment := range c.AllAssignments() {
+	for _, assignment := range assignments {
 		state, err := w.db.GradingState(assignment.Key())
 		switch {
 		case err != nil:
@@ -253,7 +248,7 @@ func (w *Worker) gradeAnswers(ctx context.Context, assignment *db.Assignment, su
 			break
 		}
 
-		req := buildRequest(assignment, problem, submission.Source, submission.Answers.ByProblem[problem.ID])
+		req := buildRequest(w.defaultPrompt, assignment, problem, submission.Source, submission.Answers.ByProblem[problem.ID])
 		errs = append(errs, w.gradeAnswer(ctx, client, assignment.Key(), problem, req))
 	}
 	return errors.Join(errs...)

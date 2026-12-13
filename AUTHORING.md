@@ -1,36 +1,30 @@
 # Authoring courses and assignments
 
 This is the format reference for people and agents writing lonemark content.
-Everything is files: TOML for structure, Typst for statements. After editing,
-run `lonemark check` and fix every error it prints. The server picks up changes
-on the next page load.
+Courses and assignments are written as files: TOML for structure, Typst for
+statements. lonemark stores them in its database, `lonemark.db`, and doesn't
+keep the files. There are no commands to add or edit content yet.
 
-The content is in the home folder: `~/.lonemark/content/`, unless
-`$LONEMARK_HOME` or `-home` says otherwise.
+The database is in the home folder: `~/.lonemark/`, unless `$LONEMARK_HOME` or
+`-home` says otherwise. `lonemark check` compiles every assignment in it.
 
 ## Layout
 
 ```
-content/
-  grader.md                    # global grader prompt (required; used when a course has none)
-  courses/
-    <course-id>/               # lowercase letters, digits, - and _
-      course.toml
-      grader.md                # optional: this course's grader prompt
-      <assignment-id>/
-        assignment.toml
-        figure.svg             # any figures the statements use
-  adhoc/
-    <assignment-id>/           # assignments not in a course
-      assignment.toml
+<course>/
+  course.toml
+  grader.md          # optional: this course's grader prompt
+<assignment>/
+  assignment.toml
+  figure.svg         # any figures the statements use
 ```
 
-Assignment ids follow the same rule as course ids (e.g. `a3`, `ps-2`).
+Course and assignment ids use lowercase letters, digits, `-` and `_` (e.g.
+`cs341`, `a3`, `ps-2`). Assignments that aren't in a course belong to `adhoc`.
 
 ## `lonemark.toml`
 
-Not part of the content: it has lonemark's settings, and is next to `content/`
-in the home folder. Every setting is optional. It is read once, at startup;
+lonemark's settings, in the home folder. Every setting is optional. It is read once, at startup;
 restart the server after changing it.
 
 ```toml
@@ -66,8 +60,9 @@ code = "CS 341"               # shown in the Typst header and on the site
 
 The grader (`[grader]`: provider, model, credentials) and the return delay
 (`grade_delay`, `grade_jitter`) are set only in `lonemark.toml`; a course or
-assignment can't change them. A course's `grader.md` still replaces the
-default grader prompt.
+assignment can't change them. A course's `grader.md` replaces the default grader
+prompt, which is `grader.md` in the home folder. Like the settings, the default
+is read once, at startup.
 
 ## `assignment.toml`
 
@@ -92,7 +87,7 @@ bonus = true                             # optional; see Points
 ```
 
 An assignment may also set `code`, which overrides its course's. Ad-hoc
-assignments (under `adhoc/`) have no course, so they set it here.
+assignments have no course, so they set it here.
 
 ### Statements
 
@@ -147,7 +142,6 @@ repeat that in the statement. At least one problem must not be a bonus.
 4. Where the PDF has no points, use the defaults under Points. Say in your reply
    which values you chose.
 5. Ask for (or use the given) due date. Use the course's local UTC offset.
-6. Run `lonemark check` and fix every error.
 
 ## What students get
 
@@ -179,7 +173,7 @@ problem, and anything after a `#solution[...]`. Anything they add between a
 ## Editing after submissions
 
 Answers are extracted when they're uploaded, and stored by problem id. The site
-shows them, and the grader grades them, with the current files:
+shows them, and the grader grades them, with the current assignment:
 
 - Fixing a typo in a statement is safe. Don't change what a problem asks: the
   answers already submitted would be graded against the new question.
@@ -190,13 +184,9 @@ shows them, and the grader grades them, with the current files:
   don't change, but are shown out of the new points. If you have to, regrade.
 - The return time is fixed when grading starts. Regrading sets it again.
 
-Submissions and grades belong to the assignment's folder name. Renaming the
-folder separates them, and the server warns about that when it starts.
-
 ## Grading and state
 
-Submissions, grading state and results are in `lonemark.db`, a SQLite database
-in the home folder. To regrade an assignment, stop the server, run
+Submissions, grading state and results are in `lonemark.db` too. To regrade an assignment, stop the server, run
 `lonemark regrade <course>/<assignment>` and start it again. This grades (and
 pays for) every problem again. Changing `due` after the deadline has passed has
 no effect on an assignment that is already being graded.

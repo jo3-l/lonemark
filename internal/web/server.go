@@ -53,29 +53,28 @@ func (s *Server) Handler() http.Handler {
 
 // page is the data every page template gets.
 type page struct {
-	Title      string
-	ContentErr string       // shown in a banner
-	Style      template.CSS // Typst's MathML CSS
-	Nav        []navItem    // the sidebar's courses
-	Current    string       // the current course's ID, highlighted in the sidebar
-	Crumbs     []crumb      // the breadcrumb trail; the last one is the current page
+	Title   string
+	Style   template.CSS // Typst's MathML CSS
+	Nav     []navItem    // the sidebar's courses
+	Current string       // the current course's ID, highlighted in the sidebar
+	Crumbs  []crumb      // the breadcrumb trail; the last one is the current page
 }
 
 type navItem struct{ ID, Label, Href string }
 
 type crumb struct{ Label, Href string }
 
-// newPage returns a page whose sidebar lists the courses in c. contentErr is the
-// error from loading c, if any.
-func (s *Server) newPage(title string, c *db.Content, contentErr error) page {
-	p := page{Title: title, Style: template.CSS(s.typst.MathCSS())}
-	if contentErr != nil {
-		p.ContentErr = contentErr.Error()
+// newPage returns a page whose sidebar lists the courses.
+func (s *Server) newPage(title string) (page, error) {
+	courses, err := s.db.Courses()
+	if err != nil {
+		return page{}, err
 	}
-	for _, co := range c.Courses {
+	p := page{Title: title, Style: template.CSS(s.typst.MathCSS())}
+	for _, co := range courses {
 		p.Nav = append(p.Nav, navItem{ID: co.ID, Label: co.Name, Href: courseHref(co)})
 	}
-	return p
+	return p, nil
 }
 
 func (s *Server) render(w http.ResponseWriter, status int, name string, data any) {
@@ -95,10 +94,14 @@ func (s *Server) serverError(w http.ResponseWriter, err error) {
 	http.Error(w, err.Error(), http.StatusInternalServerError)
 }
 
-// lookupAssignment finds the assignment named in the URL, or responds 404.
+// lookupAssignment finds the assignment named in the URL. If there is none, or
+// it can't be read, it responds with an error and returns nil.
 func (s *Server) lookupAssignment(w http.ResponseWriter, r *http.Request) *db.Assignment {
-	c, _ := s.db.Content()
-	a := c.Assignment(r.PathValue("course"), r.PathValue("id"))
+	a, err := s.db.Assignment(r.PathValue("course") + "/" + r.PathValue("id"))
+	if err != nil {
+		s.serverError(w, err)
+		return nil
+	}
 	if a == nil {
 		http.NotFound(w, r)
 	}

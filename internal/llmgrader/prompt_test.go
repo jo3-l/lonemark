@@ -58,7 +58,7 @@ func TestBuildRequestParts(t *testing.T) {
 	}
 	for _, tc := range tests {
 		p := a.Problems[tc.problem]
-		req := buildRequest(a, p, "SOURCE", "ANSWER")
+		req := buildRequest("", a, p, "SOURCE", "ANSWER")
 		user := req.Messages[0].Text
 		_, rest, _ := strings.Cut(user, "<earlier_parts>")
 		got, _, _ := strings.Cut(rest, "</earlier_parts>")
@@ -73,6 +73,19 @@ func TestBuildRequestParts(t *testing.T) {
 		}
 		if strings.Contains(user, "Site text") {
 			t.Errorf("%s: the grader got the short text:\n%s", p.ID, user)
+		}
+	}
+}
+
+func TestDefaultPrompt(t *testing.T) {
+	p := db.Problem{ID: "1", Statement: "One."}
+	for _, tc := range []struct{ coursePrompt, want string }{
+		{"", "Default."},
+		{"Course.", "Course."},
+	} {
+		a := &db.Assignment{Course: &db.Course{GraderPrompt: tc.coursePrompt}, Problems: []db.Problem{p}}
+		if req := buildRequest("Default.", a, p, "SOURCE", "ANSWER"); !strings.HasPrefix(req.System, tc.want) {
+			t.Errorf("with course prompt %q, the system prompt is %q", tc.coursePrompt, req.System)
 		}
 	}
 }

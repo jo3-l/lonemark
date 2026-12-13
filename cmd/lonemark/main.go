@@ -20,7 +20,7 @@ import (
 
 const usage = `usage:
   lonemark [serve] [-home dir] [-addr host:port]            serve the site and grade submissions
-  lonemark check   [-home dir]                              validate the content
+  lonemark check   [-home dir]                              check that every assignment compiles
   lonemark migrate [-home dir]                              upgrade the database after upgrading lonemark
   lonemark regrade [-home dir] <course>/<assignment>        discard an assignment's grading, to redo it
   lonemark retry-grading [-home dir] <course>/<assignment>  retry the problems that grading gave up on

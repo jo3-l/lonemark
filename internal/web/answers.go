@@ -12,13 +12,13 @@ import (
 
 // renderProblems renders every problem card: statement (or its short version), the
 // submitted answer if there is one, and once grades are returned, highlights and
-// feedback.
-func (s *Server) renderProblems(ctx context.Context, p progress) []problemView {
+// feedback. figures are the assignment's.
+func (s *Server) renderProblems(ctx context.Context, p progress, figures map[string][]byte) []problemView {
 	problems := p.Assignment.Problems
-	statements := s.renderStatements(ctx, p.Assignment)
+	statements := s.renderStatements(ctx, p.Assignment, figures)
 	answers := make([]answerView, len(problems))
 	if p.Submission != nil {
-		answers = s.renderSubmission(ctx, p)
+		answers = s.renderSubmission(ctx, p, figures)
 	}
 
 	views := make([]problemView, len(problems))
@@ -57,17 +57,18 @@ func scoreClass(earned float64, problem db.Problem) string {
 	}
 }
 
-func (s *Server) renderStatements(ctx context.Context, a *db.Assignment) []typsthtml.RenderedPart {
+func (s *Server) renderStatements(ctx context.Context, a *db.Assignment, figures map[string][]byte) []typsthtml.RenderedPart {
 	var parts []string
 	for _, p := range a.Problems {
 		parts = append(parts, p.SiteStatement())
 	}
-	return s.typst.RenderHTMLParts(ctx, htmlHeader, parts, a.Files)
+	return s.typst.RenderHTMLParts(ctx, htmlHeader, parts, figures)
 }
 
 // renderSubmission renders the submitted answer to each problem, with
-// highlights and feedback once grades are returned.
-func (s *Server) renderSubmission(ctx context.Context, p progress) []answerView {
+// highlights and feedback once grades are returned. figures are the
+// assignment's, which answers may use.
+func (s *Server) renderSubmission(ctx context.Context, p progress, figures map[string][]byte) []answerView {
 	a := p.Assignment
 	views := make([]answerView, len(a.Problems))
 	content, err := s.db.SubmissionContent(p.Submission.ID)
@@ -84,7 +85,7 @@ func (s *Server) renderSubmission(ctx context.Context, p progress) []answerView 
 			jobs = append(jobs, newAnswerJob(i, source, p.result(problem.ID)))
 		}
 	}
-	rendered := s.renderAnswers(ctx, useHTMLHeader(content.Answers.Preamble), mergeFiles(a.Files, content.Files), jobs)
+	rendered := s.renderAnswers(ctx, useHTMLHeader(content.Answers.Preamble), mergeFiles(figures, content.Files), jobs)
 	for k, job := range jobs {
 		view := answerView{Source: job.source, HTML: template.HTML(rendered[k].html)}
 		if rendered[k].err != nil {

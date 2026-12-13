@@ -43,7 +43,6 @@ a{color:var(--accent);text-decoration:none}a:hover{color:var(--accent-dk);text-d
 h1{margin:0;font:600 34px/1.25 var(--sans);letter-spacing:-.015em}
 h2.sec{margin:8px 0 -8px;font:600 22px/1.35 var(--sans)}
 .meta{font-size:15px;color:var(--muted)}
-.banner{border:1px solid var(--red);color:var(--red);border-radius:6px;padding:10px 14px;font-size:15px;white-space:pre-wrap}
 .head{display:flex;justify-content:space-between;align-items:flex-end;gap:16px;flex-wrap:wrap}
 .head .l{display:flex;flex-direction:column;gap:6px}
 @media (max-width:800px){body{display:block}.side{display:none}.crumbs,.main{padding-left:20px;padding-right:20px}}
@@ -164,8 +163,6 @@ details summary::-webkit-details-marker{display:none}
 <div>
 <div class="crumbs">{{range $i, $c := .Crumbs}}{{if $i}}<span class="sep">/</span>{{end}}{{if $c.Href}}<a href="{{$c.Href}}">{{$c.Label}}</a>{{else}}{{$c.Label}}{{end}}{{end}}</div>
 <main class="main">
-{{if .ContentErr}}<div class="banner">Content has errors; showing the last good version.
-{{.ContentErr}}</div>{{end}}
 {{end}}
 
 {{define "foot"}}

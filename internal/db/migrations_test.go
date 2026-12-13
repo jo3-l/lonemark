@@ -18,7 +18,8 @@ func TestMigrate(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer conn.Close()
-	if _, err := conn.Exec(`INSERT INTO submissions VALUES (1, 'c/a', '2026-12-01T12:00:00.000Z', 'src', '', '{}')`); err != nil {
+	if _, err := conn.Exec(`INSERT INTO assignments VALUES ('c/a', 'adhoc', 'A', '', '2026-12-01T12:00:00.000Z', NULL, '', '');
+		INSERT INTO submissions VALUES (1, 'c/a', '2026-12-01T12:00:00.000Z', 'src', '', '{}')`); err != nil {
 		t.Fatal(err)
 	}
 	if m, err := migrate(path, migrations, t0); err != nil || m.From != m.To || m.Backup != "" {
@@ -41,7 +42,7 @@ func TestMigrate(t *testing.T) {
 		t.Fatalf("got %+v, %v", m, err)
 	}
 	var verr *VersionError
-	if _, err := Open("", path); !errors.As(err, &verr) || !strings.Contains(err.Error(), "newer lonemark") {
+	if _, err := Open(path); !errors.As(err, &verr) || !strings.Contains(err.Error(), "newer lonemark") {
 		t.Errorf("opening a newer database: %v", err)
 	}
 	if _, err := Migrate(path); !errors.As(err, &verr) {
@@ -49,7 +50,7 @@ func TestMigrate(t *testing.T) {
 	}
 
 	// The backup is a working database of the old version.
-	d, err := Open("", m.Backup)
+	d, err := Open(m.Backup)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -65,13 +66,13 @@ func TestOutdated(t *testing.T) {
 	if err := os.WriteFile(path, nil, 0o600); err != nil { // version 0
 		t.Fatal(err)
 	}
-	if _, err := Open("", path); err == nil || !strings.Contains(err.Error(), "lonemark migrate") {
+	if _, err := Open(path); err == nil || !strings.Contains(err.Error(), "lonemark migrate") {
 		t.Errorf("opening an outdated database: %v", err)
 	}
 	if _, err := Migrate(path); err != nil {
 		t.Fatal(err)
 	}
-	d, err := Open("", path)
+	d, err := Open(path)
 	if err != nil {
 		t.Fatal(err)
 	}

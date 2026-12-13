@@ -83,11 +83,12 @@ func useHTMLHeader(src string) string {
 
 // CheckTypstCompiles compiles a's statements and short texts as the site
 // renders them, each on its own so errors name the problem, then the whole
-// template as a student would start from it. It returns one message per failure.
-func CheckTypstCompiles(ctx context.Context, r *typsthtml.Renderer, a *db.Assignment) []string {
+// template as a student would start from it. figures are the files that the
+// statements use. It returns one message per failure.
+func CheckTypstCompiles(ctx context.Context, r *typsthtml.Renderer, a *db.Assignment, figures map[string][]byte) []string {
 	var errs []string
 	check := func(what, source string) {
-		if _, err := r.RenderHTML(ctx, typsthtml.Job{Source: source, Files: a.Files}); err != nil {
+		if _, err := r.RenderHTML(ctx, typsthtml.Job{Source: source, Files: figures}); err != nil {
 			errs = append(errs, fmt.Sprintf("%s: %s does not compile:\n%s", a.Key(), what, indent(err.Error())))
 		}
 	}

@@ -15,13 +15,25 @@ type courseRow struct {
 }
 
 func (s *Server) course(w http.ResponseWriter, r *http.Request) {
-	c, contentErr := s.db.Content()
-	co := c.Course(r.PathValue("course"))
+	co, err := s.db.Course(r.PathValue("course"))
+	if err != nil {
+		s.serverError(w, err)
+		return
+	}
 	if co == nil {
 		http.NotFound(w, r)
 		return
 	}
-	pg := s.newPage(courseName(co), c, contentErr)
+	assignments, err := s.db.Assignments(co.ID)
+	if err != nil {
+		s.serverError(w, err)
+		return
+	}
+	pg, err := s.newPage(courseName(co))
+	if err != nil {
+		s.serverError(w, err)
+		return
+	}
 	pg.Current = co.ID
 	pg.Crumbs = []crumb{{"Courses", "/"}, {courseLabel(co), ""}}
 	data := struct {
@@ -38,7 +50,7 @@ func (s *Server) course(w http.ResponseWriter, r *http.Request) {
 	var chart []chartPoint
 	var score, points float64
 	now := s.Now()
-	for _, a := range co.Assignments {
+	for _, a := range assignments {
 		p, err := s.progress(a, now)
 		if err != nil {
 			s.serverError(w, err)
@@ -60,7 +72,7 @@ func (s *Server) course(w http.ResponseWriter, r *http.Request) {
 	}
 	slices.Reverse(past)
 	data.Rows = append(upcoming, past...)
-	data.Returned = fmt.Sprintf("%d of %d returned", len(chart), len(co.Assignments))
+	data.Returned = fmt.Sprintf("%d of %d returned", len(chart), len(assignments))
 	if points > 0 {
 		data.Pct = formatPercent(score, points)
 	}

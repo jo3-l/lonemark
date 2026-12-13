@@ -59,7 +59,7 @@ func TestPromptCaching(t *testing.T) {
 				t.Fatal(err)
 			}
 			for _, p := range a.Problems {
-				reply, err := c.Complete(context.Background(), buildRequest(a, p, "SOURCE", "ANSWER"))
+				reply, err := c.Complete(context.Background(), buildRequest("", a, p, "SOURCE", "ANSWER"))
 				if err != nil || reply.Text != "ok" {
 					t.Fatalf("Complete = %+v, %v", reply, err)
 				}

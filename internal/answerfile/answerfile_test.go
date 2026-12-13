@@ -18,7 +18,6 @@ func testAssignment() *db.Assignment {
 			{ID: "2(a)", Points: 5, Statement: "Prove it.\n"},
 			{ID: "2(b)", Points: 5, Statement: "  - indented list\n  - item\n"},
 		},
-		Code:   "CS 341",
 		Course: &db.Course{ID: "cs341", Code: "CS 341"},
 	}
 }
@@ -40,6 +39,18 @@ func TestTemplateRoundTrip(t *testing.T) {
 	}
 	if s.Preamble != ImportLine+"\n"+HeaderLine(a) {
 		t.Errorf("preamble = %q", s.Preamble)
+	}
+}
+
+func TestHeaderLine(t *testing.T) {
+	a := testAssignment()
+	a.Code, a.Num = "CS 341E", "3b"
+	if got, want := HeaderLine(a), `#show: assignment.with(course: "CS 341E", num: "3b")`; got != want {
+		t.Errorf("with its own code: %s, want %s", got, want)
+	}
+	a.Code, a.Course.Code, a.Num = "", "", nil
+	if got, want := HeaderLine(a), "#show: assignment"; got != want {
+		t.Errorf("without a code or number: %s, want %s", got, want)
 	}
 }
 

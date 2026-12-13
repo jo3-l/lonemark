@@ -7,7 +7,6 @@ import (
 	"errors"
 	"io"
 	"log"
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -41,51 +40,46 @@ func (p *fakeLLM) Complete(ctx context.Context, r Request) (Reply, error) {
 
 var due = time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
 
-const oneProblem = `
-[[problems]]
-id = "1"
-points = 5
-statement = "Prove it."
-`
+// problem returns a problem worth 5 points.
+func problem(id string) db.Problem { return db.Problem{ID: id, Points: 5, Statement: "Prove it."} }
 
 // workerTest is a worker with a real database and one assignment, c/a1, that
 // is due at due, at which time the clock starts.
 type workerTest struct {
 	*Worker
 	t          *testing.T
-	contentDir string
 	cfg        *config.Config
 	llm        *fakeLLM
 	now        time.Time
 	failedRuns int // how many runs in a row have failed
 }
 
-// newWorkerTest makes an assignment with the given problems (TOML).
-func newWorkerTest(t *testing.T, llm *fakeLLM, problems string) *workerTest {
-	dir := t.TempDir()
+// newWorkerTest makes an assignment with the given problems.
+func newWorkerTest(t *testing.T, llm *fakeLLM, problems ...db.Problem) *workerTest {
 	wt := &workerTest{
-		t: t, contentDir: filepath.Join(dir, "content"), llm: llm, now: due,
+		t: t, llm: llm, now: due,
 		cfg: &config.Config{Grader: config.GraderConfig{MaxCallsPerProblem: 3}},
 	}
-	wt.write("grader.md", "Grade.")
-	wt.write("courses/c/course.toml", `name = "Course"`)
-	wt.writeProblems(problems)
-	dbPath := filepath.Join(dir, "lonemark.db")
+	dbPath := filepath.Join(t.TempDir(), "lonemark.db")
 	if _, err := db.CreateSQLiteDB(dbPath); err != nil {
 		t.Fatal(err)
 	}
-	d, err := db.Open(wt.contentDir, dbPath)
+	d, err := db.Open(dbPath)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { d.Close() })
 	wt.restart(d)
+	if err := d.SaveCourse(&db.Course{ID: "c", Name: "Course"}); err != nil {
+		t.Fatal(err)
+	}
+	wt.saveProblems(problems...)
 	return wt
 }
 
 // newAnsweredTest has one problem, answered an hour before the deadline.
 func newAnsweredTest(t *testing.T, llm *fakeLLM) *workerTest {
-	wt := newWorkerTest(t, llm, oneProblem)
+	wt := newWorkerTest(t, llm, problem("1"))
 	wt.submit("#solution[ My proof. ]", due.Add(-time.Hour))
 	return wt
 }
@@ -104,34 +98,26 @@ func (wt *workerTest) run() time.Time {
 // restart replaces the worker, keeping only what's stored.
 func (wt *workerTest) restart(d *db.DB) {
 	wt.failedRuns = 0
-	wt.Worker = NewWorker(d, wt.cfg, log.New(io.Discard, "", 0), io.Discard)
+	wt.Worker = NewWorker(d, wt.cfg, "Grade.", log.New(io.Discard, "", 0), io.Discard)
 	wt.Now = func() time.Time { return wt.now }
 	wt.NewClient = func(config.GraderConfig) (Client, error) { return wt.llm, nil }
 }
 
-func (wt *workerTest) write(name, body string) {
+func (wt *workerTest) saveProblems(problems ...db.Problem) {
 	wt.t.Helper()
-	path := filepath.Join(wt.contentDir, name)
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+	a := &db.Assignment{ID: "a1", Course: &db.Course{ID: "c"}, Title: "A", Due: due, Problems: problems}
+	if err := wt.db.SaveAssignment(a, nil); err != nil {
 		wt.t.Fatal(err)
 	}
-	if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
-		wt.t.Fatal(err)
-	}
-}
-
-func (wt *workerTest) writeProblems(problems string) {
-	wt.t.Helper()
-	wt.write("courses/c/a1/assignment.toml", "title = \"A\"\ndue = "+due.Format(time.RFC3339)+"\n"+problems)
 }
 
 func (wt *workerTest) assignment() *db.Assignment {
 	wt.t.Helper()
-	c, err := wt.db.Content()
+	a, err := wt.db.Assignment("c/a1")
 	if err != nil {
 		wt.t.Fatal(err)
 	}
-	return c.Assignment("c", "a1")
+	return a
 }
 
 // submit hands in the template with its first answer filled in.
@@ -161,7 +147,7 @@ func (wt *workerTest) state() *db.AssignmentGradingState {
 }
 
 func TestInitGradingState(t *testing.T) {
-	wt := newWorkerTest(t, &fakeLLM{}, oneProblem)
+	wt := newWorkerTest(t, &fakeLLM{}, problem("1"))
 	sub := wt.submit("#solution[ My proof. ]", due)
 	wt.cfg.GradeDelay = config.Duration{Duration: 2*time.Hour + 30*time.Second}
 	st, err := wt.initGradingState(wt.assignment())
@@ -180,13 +166,9 @@ func TestInitGradingState(t *testing.T) {
 }
 
 func TestGrade(t *testing.T) {
-	g := newWorkerTest(t, &fakeLLM{fail: true}, oneProblem+`
-[[problems]]
-id = "2"
-points = 5
-statement = "And this."
-bonus = true
-`)
+	bonus := problem("2")
+	bonus.Bonus = true
+	g := newWorkerTest(t, &fakeLLM{fail: true}, problem("1"), bonus)
 	g.cfg.GradeDelay = config.Duration{Duration: time.Hour}
 	g.submit("#solution[]", due.Add(-time.Hour))
 	latest := g.submit("#solution[ My proof. ]", due.Add(-time.Minute))
@@ -318,7 +300,9 @@ func (f clientFunc) Complete(ctx context.Context, r Request) (Reply, error) { re
 // edited after submitting.
 func TestGradeEditedAssignment(t *testing.T) {
 	wt := newAnsweredTest(t, &fakeLLM{})
-	wt.writeProblems(strings.Replace(oneProblem, "Prove it.", "Prove it carefully.", 1))
+	edited := problem("1")
+	edited.Statement = "Prove it carefully."
+	wt.saveProblems(edited)
 
 	var prompt string
 	wt.NewClient = func(config.GraderConfig) (Client, error) {
@@ -343,11 +327,11 @@ func TestProblemRemovedWhileGrading(t *testing.T) {
 	wt := newAnsweredTest(t, &fakeLLM{fail: true})
 	wt.run()
 	wt.llm.fail = false
-	wt.writeProblems(strings.Replace(oneProblem, `id = "1"`, `id = "9"`, 1))
+	wt.saveProblems(problem("9"))
 	if next := wt.run(); next.IsZero() || wt.state().Complete() || wt.llm.calls != 1 {
 		t.Errorf("removed: next = %v, %d calls, state %+v", next, wt.llm.calls, wt.state())
 	}
-	wt.writeProblems(oneProblem)
+	wt.saveProblems(problem("1"))
 	if next := wt.run(); !next.IsZero() || !wt.state().Complete() {
 		t.Errorf("put back: next = %v, state %+v", next, wt.state())
 	}
@@ -355,7 +339,7 @@ func TestProblemRemovedWhileGrading(t *testing.T) {
 
 // With nothing submitted, every problem gets 0 without an LLM.
 func TestNothingSubmitted(t *testing.T) {
-	wt := newWorkerTest(t, &fakeLLM{}, oneProblem)
+	wt := newWorkerTest(t, &fakeLLM{}, problem("1"))
 	wt.run()
 	if st := wt.state(); !st.Complete() || st.GradedSubmission != nil || wt.llm.calls != 0 {
 		t.Errorf("%d calls, state %+v", wt.llm.calls, st)
@@ -364,12 +348,7 @@ func TestNothingSubmitted(t *testing.T) {
 
 // Grading with nothing submitted can resume after it stopped partway.
 func TestResumeNothingSubmitted(t *testing.T) {
-	wt := newWorkerTest(t, &fakeLLM{}, oneProblem+`
-[[problems]]
-id = "2"
-points = 5
-statement = "Prove it too."
-`)
+	wt := newWorkerTest(t, &fakeLLM{}, problem("1"), problem("2"))
 	if _, err := wt.initGradingState(wt.assignment()); err != nil {
 		t.Fatal(err)
 	}
@@ -436,11 +415,7 @@ func TestCallLog(t *testing.T) {
 
 // Only answered problems that are neither graded nor given up go to the LLM.
 func TestResumeGrading(t *testing.T) {
-	problems := ""
-	for _, id := range []string{"1", "2", "3", "4"} {
-		problems += strings.Replace(oneProblem, `id = "1"`, `id = "`+id+`"`, 1)
-	}
-	wt := newWorkerTest(t, &fakeLLM{}, problems)
+	wt := newWorkerTest(t, &fakeLLM{}, problem("1"), problem("2"), problem("3"), problem("4"))
 	answers := map[string]string{"1": "one", "2": "two", "3": "", "4": "four"}
 	_, err := wt.db.SaveSubmission("c/a1", &db.SubmissionContent{Answers: db.Answers{ByProblem: answers}}, due.Add(-time.Hour))
 	if err != nil {
@@ -478,7 +453,7 @@ func TestResumeGrading(t *testing.T) {
 // If the server stops after some of the answers were graded, gradeAssignment
 // returns an error, because the other answers still need grading.
 func TestStopWhileGrading(t *testing.T) {
-	wt := newWorkerTest(t, &fakeLLM{}, oneProblem+strings.Replace(oneProblem, `id = "1"`, `id = "2"`, 1))
+	wt := newWorkerTest(t, &fakeLLM{}, problem("1"), problem("2"))
 	answers := map[string]string{"1": "one", "2": "two"}
 	_, err := wt.db.SaveSubmission("c/a1", &db.SubmissionContent{Answers: db.Answers{ByProblem: answers}}, due.Add(-time.Hour))
 	if err != nil {

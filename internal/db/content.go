@@ -1,220 +1,223 @@
 package db
 
 import (
+	"database/sql"
 	"errors"
 	"fmt"
-	"io/fs"
-	"os"
-	"path/filepath"
 	"regexp"
 	"slices"
-	"sort"
 	"strings"
-
-	"github.com/jo3-l/lonemark/internal/tomlx"
 )
 
-// CreateContentDir makes whatever is missing of the content directory's skeleton at
-// dir, with graderPrompt as the global grader prompt, and returns the paths it
-// made. It never changes what's there.
-func CreateContentDir(dir, graderPrompt string) ([]string, error) {
-	var created []string
-	for _, d := range []string{dir, filepath.Join(dir, "courses"), filepath.Join(dir, "adhoc")} {
-		if _, err := os.Stat(d); err == nil {
-			continue
-		}
-		if err := os.MkdirAll(d, 0o700); err != nil {
-			return created, err
-		}
-		created = append(created, d)
-	}
-	path := filepath.Join(dir, "grader.md")
-	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
-	if errors.Is(err, fs.ErrExist) {
-		return created, nil
-	}
+// Courses lists the courses by ID. The ad-hoc pseudo-course is last, and is
+// left out if it has no assignments.
+func (d *DB) Courses() ([]*Course, error) {
+	rows, err := d.conn.Query(`SELECT course_id, name, code, grader_prompt FROM courses
+		WHERE course_id != ?1 OR EXISTS (SELECT 1 FROM assignments WHERE course_id = ?1)
+		ORDER BY course_id = ?1, course_id`, AdhocID)
 	if err != nil {
-		return created, err
+		return nil, fmt.Errorf("listing the courses: %w", err)
 	}
-	_, err = f.WriteString(graderPrompt)
-	if err := errors.Join(err, f.Close()); err != nil {
-		return created, err
-	}
-	return append(created, path), nil
-}
-
-// OnContentChange registers f to run after every reload of the content, with the
-// errors of that reload (nil if it was valid). f runs while the database is
-// locked, so it must not call the database.
-func (d *DB) OnContentChange(f func(err error)) { d.onContentChange = f }
-
-// Content returns the current content and the errors of the latest load. The
-// content directory is reloaded when its files change; while it is invalid, the
-// last good content is kept.
-func (d *DB) Content() (*Content, error) {
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	fingerprint := fingerprintDir(d.contentDir)
-	if fingerprint == d.contentFingerprint && d.content != nil {
-		return d.content, d.contentErr
-	}
-	d.contentFingerprint = fingerprint
-	c, err := LoadContent(d.contentDir)
-	if err == nil || d.content == nil {
-		d.content = c
-	}
-	d.contentErr = err
-	if d.onContentChange != nil {
-		d.onContentChange(err)
-	}
-	return d.content, d.contentErr
-}
-
-func fingerprintDir(dir string) string {
-	var b strings.Builder
-	filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
-		if err != nil {
-			return nil
-		}
-		if d.IsDir() && p != dir && strings.HasPrefix(d.Name(), ".") {
-			return filepath.SkipDir
-		}
-		if info, err := d.Info(); err == nil && !d.IsDir() {
-			fmt.Fprintf(&b, "%s %d %d\n", p, info.Size(), info.ModTime().UnixNano())
-		}
-		return nil
-	})
-	return b.String()
-}
-
-// LoadContent reads and validates the content directory. Invalid courses and
-// assignments are left out and reported in the returned error, which
-// unwraps to one error for each.
-func LoadContent(dir string) (*Content, error) {
-	l := &contentLoader{dir: dir}
-	c := NewContent(l.loadCourses(l.loadGraderPrompt()))
-	return c, errors.Join(l.errs...)
-}
-
-// contentLoader loads the content directory dir, collecting errors in errs.
-type contentLoader struct {
-	dir  string
-	errs []error
-}
-
-// reportf adds an error about the file or directory at path.
-func (l *contentLoader) reportf(path, format string, args ...any) {
-	l.errs = append(l.errs, errors.New(path+": "+fmt.Sprintf(format, args...)))
-}
-
-func (l *contentLoader) loadGraderPrompt() string {
-	path := filepath.Join(l.dir, "grader.md")
-	prompt, err := os.ReadFile(path)
-	if err != nil {
-		l.reportf(path, "missing; it holds the default grader prompt")
-	}
-	return string(prompt)
-}
-
-func (l *contentLoader) loadCourses(defaultGraderPrompt string) []*Course {
+	defer rows.Close()
 	var out []*Course
-	entries, _ := os.ReadDir(filepath.Join(l.dir, "courses"))
-	for _, e := range entries {
-		if !e.IsDir() || strings.HasPrefix(e.Name(), ".") {
-			continue
+	for rows.Next() {
+		co := &Course{}
+		if err := rows.Scan(&co.ID, &co.Name, &co.Code, &co.GraderPrompt); err != nil {
+			return nil, fmt.Errorf("listing the courses: %w", err)
 		}
-		if co := l.loadCourse(e.Name(), defaultGraderPrompt); co != nil {
-			out = append(out, co)
-		}
+		out = append(out, co)
 	}
-	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
-
-	adhoc := &Course{ID: AdhocID, Name: "Ad hoc", GraderPrompt: defaultGraderPrompt}
-	adhoc.Assignments = l.loadAssignments(adhoc, filepath.Join(l.dir, "adhoc"))
-	if len(adhoc.Assignments) > 0 {
-		out = append(out, adhoc)
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("listing the courses: %w", err)
 	}
-	return out
+	return out, nil
 }
 
-// loadCourse returns nil (and adds errors) if the course itself is invalid.
-// If only some of its assignments are invalid, it returns the course without
-// them.
-func (l *contentLoader) loadCourse(id, defaultGraderPrompt string) *Course {
-	dir := filepath.Join(l.dir, "courses", id)
-	switch {
-	case id == AdhocID:
-		l.reportf(dir, "the course id %q is reserved", AdhocID)
-		return nil
-	case !idRe.MatchString(id):
-		l.reportf(dir, "course directory names must match %s", idRe)
-		return nil
+// Course returns a course, or (nil, nil) if it doesn't exist.
+func (d *DB) Course(id string) (*Course, error) {
+	co := &Course{}
+	err := d.conn.QueryRow(`SELECT course_id, name, code, grader_prompt FROM courses WHERE course_id = ?`, id).
+		Scan(&co.ID, &co.Name, &co.Code, &co.GraderPrompt)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
 	}
-	co := &Course{ID: id, GraderPrompt: defaultGraderPrompt}
-	path := filepath.Join(dir, "course.toml")
-	if err := tomlx.DecodeFileStrict(path, co); err != nil {
-		l.errs = append(l.errs, err)
-		return nil
-	}
-	if co.Name == "" {
-		l.reportf(path, "name is required")
-		return nil
-	}
-	if b, err := os.ReadFile(filepath.Join(dir, "grader.md")); err == nil {
-		co.GraderPrompt = string(b)
-	}
-	co.Assignments = l.loadAssignments(co, dir)
-	return co
-}
-
-// loadAssignments returns the valid assignments of course co, which are in dir.
-func (l *contentLoader) loadAssignments(co *Course, dir string) []*Assignment {
-	var out []*Assignment
-	entries, _ := os.ReadDir(dir)
-	for _, e := range entries {
-		adir := filepath.Join(dir, e.Name())
-		if _, err := os.Stat(filepath.Join(adir, "assignment.toml")); err != nil || !e.IsDir() {
-			continue
-		}
-		if a := l.loadAssignment(co, adir); a != nil {
-			out = append(out, a)
-		}
-	}
-	sort.Slice(out, func(i, j int) bool {
-		ai, aj := out[i], out[j]
-		if !ai.Due.Equal(aj.Due) {
-			return ai.Due.Before(aj.Due)
-		}
-		return ai.ID < aj.ID
-	})
-	return out
-}
-
-// loadAssignment returns nil (and adds errors) if the assignment is invalid.
-func (l *contentLoader) loadAssignment(co *Course, dir string) *Assignment {
-	path := filepath.Join(dir, "assignment.toml")
-	if !idRe.MatchString(filepath.Base(dir)) {
-		l.reportf(dir, "assignment directory names must match %s", idRe)
-		return nil
-	}
-	a := &Assignment{ID: filepath.Base(dir), Course: co, Code: co.Code}
-	if err := tomlx.DecodeFileStrict(path, a); err != nil {
-		l.errs = append(l.errs, err)
-		return nil
-	}
-	problems := validateAssignment(a)
-	files, err := readFiles(dir)
 	if err != nil {
-		problems = append(problems, err.Error())
+		return nil, fmt.Errorf("reading the course %s: %w", id, err)
 	}
-	a.Files = files
-	for _, p := range problems {
-		l.reportf(path, "%s", p)
+	return co, nil
+}
+
+// AllAssignments lists the assignments of every course by due date.
+func (d *DB) AllAssignments() ([]*Assignment, error) {
+	assignments, err := d.queryAssignments("TRUE")
+	if err != nil {
+		return nil, fmt.Errorf("listing the assignments: %w", err)
 	}
-	if len(problems) > 0 {
-		return nil
+	return assignments, nil
+}
+
+// Assignments lists the assignments of a course by due date.
+func (d *DB) Assignments(courseID string) ([]*Assignment, error) {
+	assignments, err := d.queryAssignments("a.course_id = ?", courseID)
+	if err != nil {
+		return nil, fmt.Errorf("listing the assignments of %s: %w", courseID, err)
 	}
-	return a
+	return assignments, nil
+}
+
+// Assignment returns an assignment, or (nil, nil) if it doesn't exist.
+func (d *DB) Assignment(assignmentKey string) (*Assignment, error) {
+	assignments, err := d.queryAssignments("a.assignment_id = ?", assignmentKey)
+	if err != nil {
+		return nil, fmt.Errorf("reading the assignment %s: %w", assignmentKey, err)
+	}
+	if len(assignments) == 0 {
+		return nil, nil
+	}
+	return assignments[0], nil
+}
+
+// queryAssignments returns the assignments that match an SQL condition, with
+// their courses and problems, by due date.
+func (d *DB) queryAssignments(condition string, args ...any) ([]*Assignment, error) {
+	// Use a single query: an assignment may be edited between separate ones.
+	rows, err := d.conn.Query(`
+		SELECT a.assignment_id, a.title, a.short_title, a.due, a.num, a.code, a.grading_notes,
+			c.course_id, c.name, c.code, c.grader_prompt,
+			p.problem_id, p.points, p.bonus, p.statement, p.short_statement, p.grading_notes
+		FROM assignments a
+		JOIN courses c USING (course_id)
+		JOIN problems p USING (assignment_id)
+		WHERE `+condition+` ORDER BY a.due, a.assignment_id, p.position`, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	// There is a row for each problem, and an assignment's rows are consecutive.
+	var out []*Assignment
+	var current *Assignment // the one that the previous row belongs to
+	for rows.Next() {
+		var (
+			a        Assignment
+			co       Course
+			p        Problem
+			key, due string
+		)
+		if err := rows.Scan(&key, &a.Title, &a.ShortTitle, &due, &a.Num, &a.Code, &a.GradingNotes,
+			&co.ID, &co.Name, &co.Code, &co.GraderPrompt,
+			&p.ID, &p.Points, &p.Bonus, &p.Statement, &p.ShortStatement, &p.GradingNotes); err != nil {
+			return nil, err
+		}
+		if current == nil || current.Key() != key {
+			a.ID, a.Course = strings.TrimPrefix(key, co.ID+"/"), &co
+			if a.Due, err = parseTime(due); err != nil {
+				return nil, err
+			}
+			current = &a
+			out = append(out, current)
+		}
+		current.Problems = append(current.Problems, p)
+	}
+	return out, rows.Err()
+}
+
+// AssignmentFiles returns the figures that an assignment's statements use, by
+// slash-separated path.
+func (d *DB) AssignmentFiles(assignmentKey string) (map[string][]byte, error) {
+	files, err := d.queryFiles(`SELECT file_path, file_content FROM assignment_files
+		WHERE assignment_id = ?`, assignmentKey)
+	if err != nil {
+		return nil, fmt.Errorf("reading the files of %s: %w", assignmentKey, err)
+	}
+	return files, nil
+}
+
+// queryFiles runs a query that selects the paths and contents of the files that
+// belong to ownerID.
+func (d *DB) queryFiles(query string, ownerID any) (map[string][]byte, error) {
+	rows, err := d.conn.Query(query, ownerID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	files := map[string][]byte{}
+	for rows.Next() {
+		var path string
+		var content []byte
+		if err := rows.Scan(&path, &content); err != nil {
+			return nil, err
+		}
+		files[path] = content
+	}
+	return files, rows.Err()
+}
+
+// SaveCourse adds a course, or replaces the one with its ID. Its assignments
+// are kept.
+func (d *DB) SaveCourse(co *Course) error {
+	if err := validateCourse(co); err != nil {
+		return err
+	}
+	_, err := d.conn.Exec(`INSERT INTO courses (course_id, name, code, grader_prompt) VALUES (?, ?, ?, ?)
+		ON CONFLICT DO UPDATE SET name = excluded.name, code = excluded.code, grader_prompt = excluded.grader_prompt`,
+		co.ID, co.Name, co.Code, co.GraderPrompt)
+	if err != nil {
+		return fmt.Errorf("saving the course %s: %w", co.ID, err)
+	}
+	return nil
+}
+
+// SaveAssignment adds an assignment to its course, which must exist, or
+// replaces the one with its key. files are the figures that its statements
+// use, by slash-separated path. Submissions and grades are kept.
+func (d *DB) SaveAssignment(a *Assignment, files map[string][]byte) error {
+	if err := validateAssignment(a); err != nil {
+		return err
+	}
+	key := a.Key()
+	err := inTx(d.conn, func(tx *sql.Tx) error {
+		// Update an existing row in place, since submissions refer to it.
+		if _, err := tx.Exec(`INSERT INTO assignments
+			(assignment_id, course_id, title, short_title, due, num, code, grading_notes) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+			ON CONFLICT DO UPDATE SET title = excluded.title, short_title = excluded.short_title, due = excluded.due,
+				num = excluded.num, code = excluded.code, grading_notes = excluded.grading_notes`,
+			key, a.Course.ID, a.Title, a.ShortTitle, formatTime(a.Due), a.Num, a.Code, a.GradingNotes); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(`DELETE FROM problems WHERE assignment_id = ?`, key); err != nil {
+			return err
+		}
+		for i, p := range a.Problems {
+			if _, err := tx.Exec(`INSERT INTO problems
+				(assignment_id, problem_id, position, points, bonus, statement, short_statement, grading_notes)
+				VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+				key, p.ID, i, p.Points, p.Bonus, p.Statement, p.ShortStatement, p.GradingNotes); err != nil {
+				return fmt.Errorf("problem %s: %w", p.ID, err)
+			}
+		}
+		if _, err := tx.Exec(`DELETE FROM assignment_files WHERE assignment_id = ?`, key); err != nil {
+			return err
+		}
+		return insertFiles(tx, `INSERT INTO assignment_files (assignment_id, file_path, file_content) VALUES (?, ?, ?)`, key, files)
+	})
+	if err != nil {
+		return fmt.Errorf("saving the assignment %s: %w", key, err)
+	}
+	return nil
+}
+
+// insertFiles runs a statement that inserts an owner's ID, a path and a
+// content, for each of files.
+func insertFiles(tx *sql.Tx, statement string, ownerID any, files map[string][]byte) error {
+	for path, content := range files {
+		if content == nil {
+			content = []byte{} // an empty file, not NULL
+		}
+		if _, err := tx.Exec(statement, ownerID, path, content); err != nil {
+			return fmt.Errorf("%s: %w", path, err)
+		}
+	}
+	return nil
 }
 
 var (
@@ -222,10 +225,35 @@ var (
 	problemIDRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9().\-]*$`)
 )
 
-// validateAssignment returns what is wrong with a decoded assignment.
-func validateAssignment(a *Assignment) []string {
-	var errs []string
-	add := func(format string, args ...any) { errs = append(errs, fmt.Sprintf(format, args...)) }
+// validateCourse returns an error joining everything that is wrong with a
+// course.
+func validateCourse(co *Course) error {
+	var errs []error
+	add := func(format string, args ...any) {
+		errs = append(errs, fmt.Errorf("course %q: "+format, append([]any{co.ID}, args...)...))
+	}
+	if co.ID == AdhocID {
+		add("this id is reserved")
+	}
+	if !idRe.MatchString(co.ID) {
+		add("the id must match %s", idRe)
+	}
+	if co.Name == "" {
+		add("name is required")
+	}
+	return errors.Join(errs...)
+}
+
+// validateAssignment returns an error joining everything that is wrong with an
+// assignment.
+func validateAssignment(a *Assignment) error {
+	var errs []error
+	add := func(format string, args ...any) {
+		errs = append(errs, fmt.Errorf("assignment %q: "+format, append([]any{a.Key()}, args...)...))
+	}
+	if !idRe.MatchString(a.ID) {
+		add("the id must match %s", idRe)
+	}
 	if a.Title == "" {
 		add("title is required")
 	}
@@ -268,7 +296,7 @@ func validateAssignment(a *Assignment) []string {
 			add("%s: statement has unbalanced [ ] brackets", where)
 		}
 	}
-	return errs
+	return errors.Join(errs...)
 }
 
 // bracketsBalanced is a rough check that a statement can be wrapped in [ ].
@@ -285,29 +313,4 @@ func bracketsBalanced(s string) bool {
 		}
 	}
 	return depth == 0
-}
-
-// readFiles reads every file under dir except assignment.toml and dot
-// files.
-func readFiles(dir string) (map[string][]byte, error) {
-	files := map[string][]byte{}
-	err := filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
-		switch {
-		case err != nil:
-			return err
-		case p != dir && strings.HasPrefix(d.Name(), "."):
-			if d.IsDir() {
-				return filepath.SkipDir
-			}
-		case !d.IsDir() && d.Name() != "assignment.toml":
-			b, err := os.ReadFile(p)
-			if err != nil {
-				return err
-			}
-			rel, _ := filepath.Rel(dir, p)
-			files[filepath.ToSlash(rel)] = b
-		}
-		return nil
-	})
-	return files, err
 }
