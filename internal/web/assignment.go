@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/jo3-l/lonemark/internal/db"
+	"github.com/jo3-l/lonemark/internal/typsthtml"
 )
 
 // assignmentView is the assignment page. It has one layout for every
@@ -99,7 +100,7 @@ func (s *Server) showAssignment(w http.ResponseWriter, r *http.Request, a *db.As
 		Meta:         metaLine(p),
 		TemplateHref: assignmentHref(a) + "/template",
 		SubmitHref:   assignmentHref(a) + "/submit",
-		UploadTypes:  ".typ," + strings.Join(imageExts, ","),
+		UploadTypes:  ".typ," + strings.Join(typsthtml.ImageExts, ","),
 		Open:         p.Status == statusOpen,
 		Notice:       notice,
 		Grading:      gradingLabel(p),

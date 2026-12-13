@@ -3,6 +3,7 @@ package typsthtml
 import (
 	"context"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -24,5 +25,16 @@ func TestRelativeCacheDir(t *testing.T) {
 	}
 	if !strings.Contains(html, "hello") {
 		t.Errorf("RenderHTML = %q, want it to contain %q", html, "hello")
+	}
+}
+
+// A job can't write files outside its workdir.
+func TestFileOutsideWorkdir(t *testing.T) {
+	dir := t.TempDir()
+	workdir := filepath.Join(dir, "work")
+	for _, path := range []string{"../x.svg", "a/../../x.svg", filepath.Join(dir, "x.svg")} {
+		if err := writeFiles(workdir, map[string][]byte{path: nil}); err == nil {
+			t.Errorf("wrote %q", path)
+		}
 	}
 }

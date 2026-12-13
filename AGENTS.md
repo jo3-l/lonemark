@@ -5,7 +5,8 @@ assignments are stored in a SQLite database, with problem statements in Typst. T
 student downloads a Typst template, writes their answers, and uploads the `.typ`
 (along with any images it uses) before the deadline. After the deadline an LLM
 grades each problem, and after a delay (plus jitter) the annotated work comes back.
-See `AUTHORING.md` for what an assignment contains.
+See `AUTHORING.md` for managing courses and assignments, and
+`internal/mcpserver/authoring-guide.md` for what an assignment contains.
 
 ## Develop
 
@@ -32,7 +33,7 @@ cache/              rendered HTML; safe to delete
 ```
 
 Only one server can use a folder at a time. Stop it before running `regrade` or
-`retry-grading`; `check` works while it runs.
+`retry-grading`; `check` and `mcp` work while it runs.
 
 ## Layout
 
@@ -59,6 +60,9 @@ internal/
                  (e.g. progressOf), and renders; typst.go swaps the
                  template's paged layout for assignment-template-html.typ, and
                  answer_annotations.go highlights the passages comments refer to
-cmd/lonemark/    serve, check, migrate, regrade, retry-grading; finding, creating
+  mcpserver/     the tools that "lonemark mcp" serves to AI agents: courses and the
+                 server itself (mcpserver.go), assignments (assignments.go), and
+                 the guide that agents read (authoring-guide.md)
+cmd/lonemark/    serve, mcp, check, migrate, regrade, retry-grading; finding, creating
                  and locking the home folder (home.go)
 ```

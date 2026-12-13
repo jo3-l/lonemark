@@ -21,6 +21,7 @@ import (
 const usage = `usage:
   lonemark [serve] [-home dir] [-addr host:port]            serve the site and grade submissions
   lonemark check   [-home dir]                              check that every assignment compiles
+  lonemark mcp     [-home dir]                              serve tools for AI agents over stdin and stdout
   lonemark migrate [-home dir]                              upgrade the database after upgrading lonemark
   lonemark regrade [-home dir] <course>/<assignment>        discard an assignment's grading, to redo it
   lonemark retry-grading [-home dir] <course>/<assignment>  retry the problems that grading gave up on
@@ -81,6 +82,8 @@ func run(args []string) error {
 		return serve(home, *addr, log.New(os.Stderr, "", log.LstdFlags))
 	case "check":
 		return check(home)
+	case "mcp":
+		return serveMCP(home)
 	case "migrate":
 		return migrate(home)
 	case "regrade":

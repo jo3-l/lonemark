@@ -175,9 +175,13 @@ func (r *Renderer) cacheKey(files map[string][]byte) string {
 	return hex.EncodeToString(h.Sum(nil))
 }
 
-// writeFiles writes files (slash-separated relative paths) under dir.
+// writeFiles writes files (slash-separated relative paths) under dir. It returns
+// an error if a path leads outside dir.
 func writeFiles(dir string, files map[string][]byte) error {
 	for name, data := range files {
+		if !filepath.IsLocal(filepath.FromSlash(name)) {
+			return fmt.Errorf("the file path %q must be relative, without \"..\"", name)
+		}
 		p := filepath.Join(dir, filepath.FromSlash(name))
 		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
 			return err

@@ -141,9 +141,6 @@ func capitalize(err error) error {
 // maxSource limits the .typ, which is sent whole with every LLM call.
 const maxSource = 200 << 10 // 200 KB
 
-// imageExts are the image formats that Typst reads.
-var imageExts = []string{".png", ".jpg", ".jpeg", ".gif", ".svg", ".webp"}
-
 // readUpload reads the files of an upload: one .typ, and any images it uses.
 // Browsers send only the files' names, without folders, so the .typ has to
 // refer to its images by name.
@@ -154,8 +151,8 @@ func readUpload(headers []*multipart.FileHeader) (*db.SubmissionContent, error) 
 		name, ext := h.Filename, strings.ToLower(path.Ext(h.Filename))
 		_, duplicate := up.Files[name]
 		switch {
-		case ext != ".typ" && !slices.Contains(imageExts, ext):
-			return nil, fmt.Errorf("only a .typ file and images (%s) can be uploaded, not %s", strings.Join(imageExts, ", "), name)
+		case ext != ".typ" && !typsthtml.IsImageName(name):
+			return nil, fmt.Errorf("only a .typ file and images (%s) can be uploaded, not %s", strings.Join(typsthtml.ImageExts, ", "), name)
 		case ext == ".typ" && typ != "":
 			return nil, fmt.Errorf("upload only one .typ file, not both %s and %s", typ, name)
 		case ext == ".typ" && h.Size > maxSource:
