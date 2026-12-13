@@ -120,11 +120,9 @@ func TestEditedAfterSubmitting(t *testing.T) {
 	site.expect("submitted", []string{"My complete answer", "Original statement"}, nil)
 
 	// The submission still has the old number in its header.
-	err := site.db.UpdateAssignment("c/a", func(a *db.Assignment, _ map[string][]byte) error {
-		a.Num, a.Problems[0].Statement = int64(22), "Edited statement."
-		return nil
-	}, site.now)
-	if err != nil {
+	edited := site.mustAssignment("c/a")
+	edited.Num, edited.Problems[0].Statement = int64(22), "Edited statement."
+	if err := site.db.UpdateAssignment(edited, nil, site.now); err != nil {
 		t.Fatal(err)
 	}
 	has := []string{"My complete answer", "Edited statement"}

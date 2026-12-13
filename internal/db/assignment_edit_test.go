@@ -1,7 +1,6 @@
 package db
 
 import (
-	"errors"
 	"reflect"
 	"slices"
 	"testing"
@@ -22,7 +21,7 @@ func TestCreateAssignment(t *testing.T) {
 	}
 }
 
-// An edit changes only what it sets.
+// Problems and figures can be changed, added, removed and reordered.
 func TestUpdateAssignment(t *testing.T) {
 	d := openTest(t)
 	co := &Course{ID: "c", Name: "Course"}
@@ -39,27 +38,17 @@ func TestUpdateAssignment(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	err := d.UpdateAssignment("c/a", func(a *Assignment, files map[string][]byte) error {
-		a.Due = t0.Add(time.Hour)
-		a.Problems[1].Points = 10
-		a.Problems = append(a.Problems[:2], Problem{ID: "added", Points: 5, Statement: "One more."})
-		slices.Reverse(a.Problems)
-		delete(files, "old.svg")
-		files["changed.svg"] = []byte("after")
-		files["new.svg"] = []byte("new")
-		return nil
-	}, beforeDue)
-	if err != nil {
-		t.Fatal(err)
-	}
 	want.Due = t0.Add(time.Hour)
 	want.Problems[1].Points = 10
 	want.Problems = append(want.Problems[:2], Problem{ID: "added", Points: 5, Statement: "One more."})
 	slices.Reverse(want.Problems)
+	wantFiles := map[string][]byte{"kept.svg": []byte("kept"), "changed.svg": []byte("after"), "new.svg": []byte("new")}
+	if err := d.UpdateAssignment(want, wantFiles, beforeDue); err != nil {
+		t.Fatal(err)
+	}
 	if got, err := d.Assignment("c/a"); err != nil || !reflect.DeepEqual(got, want) {
 		t.Errorf("assignment = %+v, %v; want %+v", got, err, want)
 	}
-	wantFiles := map[string][]byte{"kept.svg": []byte("kept"), "changed.svg": []byte("after"), "new.svg": []byte("new")}
 	if got, err := d.AssignmentFiles("c/a"); err != nil || !reflect.DeepEqual(got, wantFiles) {
 		t.Errorf("files = %v, %v; want %v", got, err, wantFiles)
 	}
@@ -68,34 +57,29 @@ func TestUpdateAssignment(t *testing.T) {
 // A rejected edit changes nothing.
 func TestRejectedEdits(t *testing.T) {
 	d := openTest(t)
-	addTestAssignment(t, d)
-	before, err := d.Assignment("c/a")
-	if err != nil {
-		t.Fatal(err)
-	}
+	a := addTestAssignment(t, d)
 	for _, tc := range []struct {
 		want string
-		edit func(*Assignment, map[string][]byte) error
+		edit func(a *Assignment, files map[string][]byte)
 	}{
-		{"can't be changed", func(a *Assignment, _ map[string][]byte) error { a.ID = "b"; return nil }},
-		{"title is required", func(a *Assignment, _ map[string][]byte) error { a.Title = ""; return nil }},
-		{"in the past", func(a *Assignment, _ map[string][]byte) error { a.Due = beforeDue.Add(-time.Minute); return nil }},
-		{"path must be relative", func(_ *Assignment, files map[string][]byte) error { files["../x.svg"] = nil; return nil }},
-		{"edit failed", func(a *Assignment, _ map[string][]byte) error { a.Title = "New"; return errors.New("edit failed") }},
+		{"doesn't exist", func(a *Assignment, _ map[string][]byte) { a.ID = "none" }},
+		{"title is required", func(a *Assignment, _ map[string][]byte) { a.Title = "" }},
+		{"in the past", func(a *Assignment, _ map[string][]byte) { a.Due = beforeDue.Add(-time.Minute) }},
+		{"path must be relative", func(_ *Assignment, files map[string][]byte) { files["../x.svg"] = nil }},
 	} {
-		expectErrors(t, d.UpdateAssignment("c/a", tc.edit, beforeDue), []string{tc.want})
-		if got, err := d.Assignment("c/a"); err != nil || !reflect.DeepEqual(got, before) {
-			t.Errorf("after %q: assignment = %+v, %v; want %+v", tc.want, got, err, before)
+		edited, files := *a, map[string][]byte{}
+		tc.edit(&edited, files)
+		expectErrors(t, d.UpdateAssignment(&edited, files, beforeDue), []string{tc.want})
+		if got, err := d.Assignment("c/a"); err != nil || !reflect.DeepEqual(got, a) {
+			t.Errorf("after %q: assignment = %+v, %v; want %+v", tc.want, got, err, a)
 		}
 	}
-	noEdit := func(*Assignment, map[string][]byte) error { return nil }
-	expectErrors(t, d.UpdateAssignment("c/none", noEdit, beforeDue), []string{"doesn't exist"})
 }
 
 // Submissions and grading are kept when the problems they belong to are replaced.
 func TestUpdateKeepsSubmittedWork(t *testing.T) {
 	d := openTest(t)
-	addTestAssignment(t, d)
+	a := addTestAssignment(t, d)
 	sub, err := d.SaveSubmission("c/a", &SubmissionContent{}, beforeDue)
 	if err != nil {
 		t.Fatal(err)
@@ -105,11 +89,8 @@ func TestUpdateKeepsSubmittedWork(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	err = d.UpdateAssignment("c/a", func(a *Assignment, _ map[string][]byte) error {
-		a.Problems = []Problem{{ID: "9", Points: 1, Statement: "New."}}
-		return nil
-	}, t0)
-	if err != nil {
+	a.Problems = []Problem{{ID: "9", Points: 1, Statement: "New."}}
+	if err := d.UpdateAssignment(a, nil, t0); err != nil {
 		t.Fatal(err)
 	}
 	if latest, err := d.LatestSubmission("c/a"); err != nil || latest == nil || *latest != sub {
@@ -122,10 +103,10 @@ func TestUpdateKeepsSubmittedWork(t *testing.T) {
 
 func TestDueLockedOnceGrading(t *testing.T) {
 	d := openTest(t)
-	addTestAssignment(t, d)
+	a := addTestAssignment(t, d)
 	startTestGrading(t, d)
-	postpone := func(a *Assignment, _ map[string][]byte) error { a.Due = t0.Add(time.Hour); return nil }
-	expectErrors(t, d.UpdateAssignment("c/a", postpone, t0), []string{"grading has started"})
+	a.Due = t0.Add(time.Hour)
+	expectErrors(t, d.UpdateAssignment(a, nil, t0), []string{"grading has started"})
 }
 
 func TestDelete(t *testing.T) {

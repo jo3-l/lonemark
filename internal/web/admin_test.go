@@ -212,11 +212,9 @@ func TestAdminSaveAssignment(t *testing.T) {
 func TestAdminSaveAfterEditElsewhere(t *testing.T) {
 	site := newTestSite(t)
 	form := site.openForm()
-	err := site.db.UpdateAssignment("c/a", func(a *db.Assignment, _ map[string][]byte) error {
-		a.Problems = append(a.Problems, db.Problem{ID: "2", Points: 1, Statement: "Added by an agent."})
-		return nil
-	}, site.now)
-	if err != nil {
+	edited := site.mustAssignment("c/a")
+	edited.Problems = append(edited.Problems, db.Problem{ID: "2", Points: 1, Statement: "Added by an agent."})
+	if err := site.db.UpdateAssignment(edited, nil, site.now); err != nil {
 		t.Fatal(err)
 	}
 	site.mustNotSave("/admin/a/c/a", form, "changed elsewhere")
@@ -230,11 +228,9 @@ func TestAdminSaveAfterEditElsewhere(t *testing.T) {
 func TestAdminKeepsDueSeconds(t *testing.T) {
 	site := newTestSite(t)
 	due := testDue.Add(59 * time.Second)
-	err := site.db.UpdateAssignment("c/a", func(a *db.Assignment, _ map[string][]byte) error {
-		a.Due = due
-		return nil
-	}, site.now)
-	if err != nil {
+	edited := site.mustAssignment("c/a")
+	edited.Due = due
+	if err := site.db.UpdateAssignment(edited, nil, site.now); err != nil {
 		t.Fatal(err)
 	}
 	site.now = due.Add(time.Second)

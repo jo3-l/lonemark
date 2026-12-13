@@ -98,11 +98,9 @@ func (wt *workerTest) restart(d *db.DB) {
 // replaceProblems replaces the assignment's problems.
 func (wt *workerTest) replaceProblems(problems ...db.Problem) {
 	wt.t.Helper()
-	err := wt.db.UpdateAssignment("c/a1", func(a *db.Assignment, _ map[string][]byte) error {
-		a.Problems = problems
-		return nil
-	}, wt.now)
-	if err != nil {
+	a := wt.assignment()
+	a.Problems = problems
+	if err := wt.db.UpdateAssignment(a, nil, wt.now); err != nil {
 		wt.t.Fatal(err)
 	}
 }
@@ -357,11 +355,9 @@ func TestEditedDuringRun(t *testing.T) {
 	}
 	wt.NewClient = func(config.GraderConfig) (Client, error) {
 		return clientFunc(func(ctx context.Context, r Request) (Reply, error) {
-			err := wt.db.UpdateAssignment("c/a2", func(a *db.Assignment, _ map[string][]byte) error {
-				a.Due = due.Add(time.Hour)
-				return nil
-			}, wt.now)
-			if err != nil {
+			edited := *second
+			edited.Due = due.Add(time.Hour)
+			if err := wt.db.UpdateAssignment(&edited, nil, wt.now); err != nil {
 				t.Error(err)
 			}
 			return wt.llm.Complete(ctx, r)

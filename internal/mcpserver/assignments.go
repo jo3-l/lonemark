@@ -107,7 +107,10 @@ func (t *tools) createAssignment(ctx context.Context, _ *mcp.CallToolRequest, ar
 	for _, p := range args.Problems {
 		a.Problems = append(a.Problems, db.Problem(p))
 	}
-	if err := assignmenttypst.CreateIfCompiles(ctx, d, t.typst, a, figures, t.now()); err != nil {
+	if errs := assignmenttypst.CheckCompiles(ctx, t.typst, a, figures); len(errs) > 0 {
+		return nil, nil, errors.New(strings.Join(errs, "\n"))
+	}
+	if err := d.CreateAssignment(a, figures, t.now()); err != nil {
 		return nil, nil, err
 	}
 	return textResult(fmt.Sprintf("Created %s, with %d problem(s), due %s.", a.Key(), len(a.Problems), a.Due.Local().Format(time.RFC1123))), nil, nil
@@ -147,8 +150,24 @@ func (t *tools) updateAssignment(ctx context.Context, _ *mcp.CallToolRequest, ar
 		return nil, nil, err
 	}
 	defer d.Close()
-	edit := func(a *db.Assignment, figures map[string][]byte) error { return args.apply(a, figures, newFigures) }
-	if err := assignmenttypst.UpdateIfCompiles(ctx, d, t.typst, args.Assignment, edit, t.now()); err != nil {
+	a, err := d.Assignment(args.Assignment)
+	if err != nil {
+		return nil, nil, err
+	}
+	if a == nil {
+		return nil, nil, fmt.Errorf("there is no assignment %q", args.Assignment)
+	}
+	figures, err := d.AssignmentFiles(args.Assignment)
+	if err != nil {
+		return nil, nil, err
+	}
+	if err := args.apply(a, figures, newFigures); err != nil {
+		return nil, nil, err
+	}
+	if errs := assignmenttypst.CheckCompiles(ctx, t.typst, a, figures); len(errs) > 0 {
+		return nil, nil, errors.New(strings.Join(errs, "\n"))
+	}
+	if err := d.UpdateAssignment(a, figures, t.now()); err != nil {
 		return nil, nil, err
 	}
 	return textResult("Updated " + args.Assignment + "."), nil, nil

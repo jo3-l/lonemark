@@ -53,9 +53,8 @@ internal/
                  fill in, and cutting a filled-in copy back into answers
                  (template.go); HTML export, which swaps the template's paged
                  layout for assignment-template-html.typ, and checking that an
-                 assignment compiles (html.go); saving assignments only if they
-                 compile (save.go); and typst-common/, the built-in copy of
-                 typst-common, less what assignments don't use
+                 assignment compiles (html.go); and typst-common/, the built-in
+                 copy of typst-common, less what assignments don't use
   llmgrader/     grading with an LLM: one answer (prompt, model call via the
                  official Anthropic and OpenAI SDKs, feedback validation), the
                  call log, and the background worker (bgworker.go) that grades

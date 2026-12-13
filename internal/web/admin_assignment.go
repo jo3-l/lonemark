@@ -162,11 +162,15 @@ func (s *Server) adminCreateAssignment(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	a := &db.Assignment{ID: textField(r, "id"), Course: course}
-	err = applyAssignmentForm(r, a)
-	if err == nil {
-		err = assignmenttypst.CreateIfCompiles(r.Context(), s.db, s.typst, a, figures, s.Now())
+	if err := applyAssignmentForm(r, a); err != nil {
+		http.Error(w, err.Error(), http.StatusUnprocessableEntity)
+		return
 	}
-	if err != nil {
+	if errs := assignmenttypst.CheckCompiles(r.Context(), s.typst, a, figures); len(errs) > 0 {
+		http.Error(w, strings.Join(errs, "\n"), http.StatusUnprocessableEntity)
+		return
+	}
+	if err := s.db.CreateAssignment(a, figures, s.Now()); err != nil {
 		http.Error(w, err.Error(), http.StatusUnprocessableEntity)
 		return
 	}
@@ -183,21 +187,33 @@ func (s *Server) adminSaveAssignment(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusUnprocessableEntity)
 		return
 	}
-	err = assignmenttypst.UpdateIfCompiles(r.Context(), s.db, s.typst, a.Key(), func(a *db.Assignment, figures map[string][]byte) error {
-		version, err := assignmentVersion(a)
-		if err != nil {
-			return err
-		}
-		if version != r.FormValue("version") {
-			return errors.New("it was changed elsewhere, perhaps by an agent, since you opened this page; copy what you need and reload")
-		}
-		for _, name := range r.Form["remove_figure"] {
-			delete(figures, name)
-		}
-		maps.Copy(figures, newFigures)
-		return applyAssignmentForm(r, a)
-	}, s.Now())
+	version, err := assignmentVersion(a)
 	if err != nil {
+		s.serverError(w, err)
+		return
+	}
+	if version != r.FormValue("version") {
+		http.Error(w, "it was changed elsewhere, perhaps by an agent, since you opened this page; copy what you need and reload", http.StatusUnprocessableEntity)
+		return
+	}
+	figures, err := s.db.AssignmentFiles(a.Key())
+	if err != nil {
+		s.serverError(w, err)
+		return
+	}
+	for _, name := range r.Form["remove_figure"] {
+		delete(figures, name)
+	}
+	maps.Copy(figures, newFigures)
+	if err := applyAssignmentForm(r, a); err != nil {
+		http.Error(w, err.Error(), http.StatusUnprocessableEntity)
+		return
+	}
+	if errs := assignmenttypst.CheckCompiles(r.Context(), s.typst, a, figures); len(errs) > 0 {
+		http.Error(w, strings.Join(errs, "\n"), http.StatusUnprocessableEntity)
+		return
+	}
+	if err := s.db.UpdateAssignment(a, figures, s.Now()); err != nil {
 		http.Error(w, err.Error(), http.StatusUnprocessableEntity)
 		return
 	}

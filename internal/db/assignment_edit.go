@@ -4,8 +4,6 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"maps"
-	"slices"
 	"time"
 )
 
@@ -50,15 +48,18 @@ func (d *DB) CreateAssignment(a *Assignment, files map[string][]byte, now time.T
 	return nil
 }
 
-// UpdateAssignment changes an assignment with edit, which is given the current
-// version and its figures to modify. edit can't change the assignment's ID or
-// course, and must not use the database, which is locked while it runs.
+// UpdateAssignment replaces the stored assignment that has edited's key, and all
+// of its figures, with edited and files.
 //
 // The due date can't be moved to before now, and can't be changed once grading has
 // started.
-func (d *DB) UpdateAssignment(assignmentKey string, edit func(a *Assignment, files map[string][]byte) error, now time.Time) error {
-	// Everything is in one transaction, so that no other edit is overwritten and no
-	// grading starts between checking the edit and saving it.
+func (d *DB) UpdateAssignment(edited *Assignment, files map[string][]byte, now time.Time) error {
+	if err := validateAssignment(edited, files); err != nil {
+		return err
+	}
+	assignmentKey := edited.Key()
+	// Everything is in one transaction, so that no grading starts between checking
+	// the edit and saving it.
 	err := inTx(d.conn, func(tx *sql.Tx) error {
 		matches, err := queryAssignments(tx, "a.assignment_id = ?", assignmentKey)
 		if err != nil {
@@ -70,20 +71,6 @@ func (d *DB) UpdateAssignment(assignmentKey string, edit func(a *Assignment, fil
 		old := matches[0]
 		oldFiles, err := queryAssignmentFiles(tx, assignmentKey)
 		if err != nil {
-			return err
-		}
-
-		// 1. Check that the edit is valid.
-
-		edited, files := *old, maps.Clone(oldFiles)
-		edited.Problems = slices.Clone(old.Problems)
-		if err := edit(&edited, files); err != nil {
-			return err
-		}
-		if edited.Key() != assignmentKey {
-			return errors.New("the id and course can't be changed")
-		}
-		if err := validateAssignment(&edited, files); err != nil {
 			return err
 		}
 
@@ -100,8 +87,7 @@ func (d *DB) UpdateAssignment(assignmentKey string, edit func(a *Assignment, fil
 			}
 		}
 
-		// 2. Apply the edit.
-		return writeEdit(tx, old, &edited, oldFiles, files)
+		return writeEdit(tx, old, edited, oldFiles, files)
 	})
 	if err != nil {
 		return fmt.Errorf("updating the assignment %s: %w", assignmentKey, err)
