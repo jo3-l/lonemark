@@ -13,7 +13,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jo3-l/lonemark/internal/tomlx"
+	"github.com/BurntSushi/toml"
 )
 
 type Config struct {
@@ -64,7 +64,7 @@ func Create(path string) (bool, error) {
 // Load reads and validates the config file at path.
 func Load(path string) (*Config, error) {
 	cfg := defaultConfig()
-	if err := tomlx.DecodeFileStrict(path, cfg); err != nil {
+	if err := decodeTOMLFileStrict(path, cfg); err != nil {
 		return nil, err
 	}
 	if cfg.Grader.MaxTokensPerCall < 1 {
@@ -88,6 +88,32 @@ func Load(path string) (*Config, error) {
 	}
 	return cfg, nil
 }
+
+func decodeTOMLFileStrict(path string, v any) error {
+	md, err := toml.DecodeFile(path, v)
+	if errors.Is(err, fs.ErrNotExist) {
+		return missingError{path, err}
+	}
+	if err != nil {
+		return fmt.Errorf("%s: %v", path, err)
+	}
+	if und := md.Undecoded(); len(und) > 0 {
+		var keys []string
+		for _, k := range und {
+			keys = append(keys, k.String())
+		}
+		return fmt.Errorf("%s: unknown keys: %s", path, strings.Join(keys, ", "))
+	}
+	return nil
+}
+
+type missingError struct {
+	path string
+	err  error
+}
+
+func (e missingError) Error() string { return e.path + ": missing" }
+func (e missingError) Unwrap() error { return e.err }
 
 // GraderConfig selects the LLM used for grading, and its default prompt.
 type GraderConfig struct {

@@ -56,7 +56,6 @@ internal/
                  (e.g. progressOf), and renders; typst.go swaps the
                  template's paged layout for assignment-template-html.typ, and
                  answer_annotations.go highlights the passages comments refer to
-  tomlx/         strict TOML decoding, shared by config and db
 cmd/lonemark/    serve, check, migrate, regrade, retry-grading; finding, creating
                  and locking the home folder (home.go)
 ```
