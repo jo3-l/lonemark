@@ -77,7 +77,6 @@ func (w *Worker) GradeDueAssignments(ctx context.Context) {
 }
 
 // gradeIfDue grades an assignment if it is past due and not completely graded.
-// It returns an error if retrying may help.
 func (w *Worker) gradeIfDue(ctx context.Context, assignmentKey string) error {
 	// Read the assignment now rather than when the run started: it may have been
 	// edited or deleted while others were being graded.
@@ -110,7 +109,7 @@ func problemsToGrade(state *db.AssignmentGradingState) []*db.ProblemGradingState
 }
 
 // startOrResumeGrading grades an assignment, continuing from state, or from a new
-// state if state is nil. It returns an error if retrying may help.
+// state if state is nil.
 func (w *Worker) startOrResumeGrading(ctx context.Context, assignment *db.Assignment, state *db.AssignmentGradingState) error {
 	var err error
 	if state == nil {
@@ -128,9 +127,7 @@ func (w *Worker) startOrResumeGrading(ctx context.Context, assignment *db.Assign
 }
 
 // gradeAssignment grades the problems of an assignment that still need grading
-// according to state. The input state is not mutated. It returns an error if
-// retrying may help; otherwise one may assume every problem is either graded or
-// given up.
+// according to state. The input state is not mutated.
 func (w *Worker) gradeAssignment(ctx context.Context, assignment *db.Assignment, state *db.AssignmentGradingState) error {
 	assignmentKey := assignment.Key()
 	if state.GradedSubmission == nil {
@@ -220,8 +217,7 @@ func (w *Worker) gradeAnswers(ctx context.Context, assignment *db.Assignment, su
 }
 
 // gradeAnswer grades the answer to one problem by sending req to the LLM, and
-// saves the outcome: the result, or why grading failed. It returns an error if
-// retrying may help.
+// saves the outcome: the result, or why grading failed.
 func (w *Worker) gradeAnswer(ctx context.Context, client Client, assignmentKey string, problem db.Problem, req Request) error {
 	feedback, err := w.requestFeedback(ctx, client, assignmentKey, problem.ID, req)
 	if err != nil {
@@ -231,8 +227,7 @@ func (w *Worker) gradeAnswer(ctx context.Context, client Client, assignmentKey s
 }
 
 // saveFailure saves that grading a problem failed with gradingErr, and gives up
-// on the problem if retrying can't help or its LLM calls are used up. It returns
-// an error if retrying may help.
+// on the problem if retrying can't help or its LLM calls are used up.
 func (w *Worker) saveFailure(assignmentKey, problemID string, gradingErr error) error {
 	calls, err := w.db.LLMCallCount(assignmentKey, problemID)
 	if err != nil {
