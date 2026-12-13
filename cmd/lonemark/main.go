@@ -13,9 +13,6 @@ import (
 	"strings"
 
 	"github.com/jo3-l/lonemark/internal/config"
-	"github.com/jo3-l/lonemark/internal/typst"
-	"github.com/jo3-l/lonemark/internal/typstcommon"
-	"github.com/jo3-l/lonemark/internal/web"
 )
 
 const usage = `usage:
@@ -103,13 +100,4 @@ func loadConfig(home string) (*config.Config, error) {
 		return nil, fmt.Errorf("%w (run \"lonemark\" once to set up %s)", err, home)
 	}
 	return cfg, err
-}
-
-// newRenderer starts a renderer for the configured typst and typst-common.
-func newRenderer(cfg *config.Config, cacheDir string) (*typst.Renderer, error) {
-	typstCommon := typstcommon.Files()
-	if cfg.TypstCommon != "" {
-		typstCommon = os.DirFS(cfg.TypstCommon)
-	}
-	return web.NewTypstRenderer(cfg.Typst, cacheDir, typstCommon)
 }

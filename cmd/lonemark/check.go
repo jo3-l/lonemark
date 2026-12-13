@@ -5,9 +5,9 @@ import (
 	"fmt"
 	"path/filepath"
 
+	"github.com/jo3-l/lonemark/internal/assignmenttypst"
 	"github.com/jo3-l/lonemark/internal/db"
 	"github.com/jo3-l/lonemark/internal/llmgrader"
-	"github.com/jo3-l/lonemark/internal/web"
 )
 
 // check compiles every statement and template in the database, printing errors
@@ -33,7 +33,7 @@ func check(home string) error {
 	if err != nil {
 		return err
 	}
-	renderer, err := newRenderer(cfg, filepath.Join(home, "cache"))
+	renderer, err := assignmenttypst.NewRenderer(cfg.Typst, filepath.Join(home, "cache"), cfg.TypstCommon)
 	if err != nil {
 		return err
 	}
@@ -44,7 +44,7 @@ func check(home string) error {
 		if err != nil {
 			return err
 		}
-		errs = append(errs, web.CheckTypstCompiles(context.Background(), renderer, a, figures)...)
+		errs = append(errs, assignmenttypst.CheckCompiles(context.Background(), renderer, a, figures)...)
 	}
 	for _, e := range errs {
 		fmt.Println("error:", e)

@@ -1,7 +1,7 @@
 // The HTML version of typst-common's assignment-template.typ: the same
 // functions, with the paged-only ones replaced, and lm-mark for highlighting
 // the passages that grader comments refer to. It is written next to every
-// compiled document (see NewTypstRenderer in typst.go).
+// compiled document (see NewRenderer in html.go).
 #import "typst-common/assignment-template.typ": *
 #import "typst-common/proof-env.typ": proof-has-qed-stack
 #import "typst-common/base-style.typ": only-number-labelled-equations

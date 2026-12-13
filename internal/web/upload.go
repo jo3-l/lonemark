@@ -14,7 +14,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jo3-l/lonemark/internal/answerfile"
+	"github.com/jo3-l/lonemark/internal/assignmenttypst"
 	"github.com/jo3-l/lonemark/internal/db"
 	"github.com/jo3-l/lonemark/internal/typst"
 )
@@ -38,7 +38,7 @@ func (s *Server) downloadTemplate(w http.ResponseWriter, r *http.Request) {
 	if len(figures) == 0 {
 		w.Header().Set("content-type", "text/plain; charset=utf-8")
 		w.Header().Set("content-disposition", fmt.Sprintf(`attachment; filename="%s.typ"`, name))
-		io.WriteString(w, answerfile.Template(a))
+		io.WriteString(w, assignmenttypst.Template(a))
 		return
 	}
 	b, err := templateZip(name, a, figures)
@@ -54,7 +54,7 @@ func (s *Server) downloadTemplate(w http.ResponseWriter, r *http.Request) {
 // templateZip is a zip of the template (as name.typ) and the assignment's
 // figures, inside a folder called name.
 func templateZip(name string, a *db.Assignment, figures map[string][]byte) ([]byte, error) {
-	files := mergeFiles(figures, map[string][]byte{name + ".typ": []byte(answerfile.Template(a))})
+	files := mergeFiles(figures, map[string][]byte{name + ".typ": []byte(assignmenttypst.Template(a))})
 	var buf bytes.Buffer
 	zw := zip.NewWriter(&buf)
 	for _, p := range slices.Sorted(maps.Keys(files)) {
@@ -118,13 +118,13 @@ func (s *Server) checkUpload(r *http.Request, a *db.Assignment, figures map[stri
 	if err != nil {
 		return nil, capitalize(err)
 	}
-	up.Answers, err = answerfile.Cut(a, up.Source)
+	up.Answers, err = assignmenttypst.CutAnswers(a, up.Source)
 	if err != nil {
 		return nil, capitalize(err)
 	}
 	// The whole submission must compile (as HTML, like every render).
 	_, err = s.typst.RenderHTML(r.Context(), typst.Job{
-		Source: useHTMLHeader(up.Source),
+		Source: assignmenttypst.UseHTMLHeader(up.Source),
 		Files:  mergeFiles(figures, up.Files),
 	})
 	if err != nil {

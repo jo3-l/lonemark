@@ -11,9 +11,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jo3-l/lonemark/internal/assignmenttypst"
 	"github.com/jo3-l/lonemark/internal/db"
 	"github.com/jo3-l/lonemark/internal/typst"
-	"github.com/jo3-l/lonemark/internal/web"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -107,7 +107,7 @@ func (t *tools) createAssignment(ctx context.Context, _ *mcp.CallToolRequest, ar
 	for _, p := range args.Problems {
 		a.Problems = append(a.Problems, db.Problem(p))
 	}
-	if err := web.CreateAssignment(ctx, d, t.typst, a, figures, t.now()); err != nil {
+	if err := assignmenttypst.CreateIfCompiles(ctx, d, t.typst, a, figures, t.now()); err != nil {
 		return nil, nil, err
 	}
 	return textResult(fmt.Sprintf("Created %s, with %d problem(s), due %s.", a.Key(), len(a.Problems), a.Due.Local().Format(time.RFC1123))), nil, nil
@@ -148,7 +148,7 @@ func (t *tools) updateAssignment(ctx context.Context, _ *mcp.CallToolRequest, ar
 	}
 	defer d.Close()
 	edit := func(a *db.Assignment, figures map[string][]byte) error { return args.apply(a, figures, newFigures) }
-	if err := web.UpdateAssignment(ctx, d, t.typst, args.Assignment, edit, t.now()); err != nil {
+	if err := assignmenttypst.UpdateIfCompiles(ctx, d, t.typst, args.Assignment, edit, t.now()); err != nil {
 		return nil, nil, err
 	}
 	return textResult("Updated " + args.Assignment + "."), nil, nil

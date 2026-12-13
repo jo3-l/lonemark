@@ -46,23 +46,24 @@ internal/
                  assignment_edit.go),
                  submissions and their answers, grading states and results.
                  Nothing else touches it.
-  answerfile/    the file students download, fill in and hand in: the
-                 generated template, and cutting a filled-in copy back into
-                 answers. No file I/O.
   typst/         compiling to HTML: jobs are a source plus files (data); workdirs
                  and the cache are internal
-  typstcommon/   the built-in copy of typst-common, less what assignments don't use
+  assignmenttypst/
+                 assignments in Typst: generating the template that students
+                 fill in, and cutting a filled-in copy back into answers
+                 (template.go); HTML export, which swaps the template's paged
+                 layout for assignment-template-html.typ, and checking that an
+                 assignment compiles (html.go); saving assignments only if they
+                 compile (save.go); and typst-common/, the built-in copy of
+                 typst-common, less what assignments don't use
   llmgrader/     grading with an LLM: one answer (prompt, model call via the
                  official Anthropic and OpenAI SDKs, feedback validation), the
                  call log, and the background worker (bgworker.go) that grades
                  assignments at their deadlines
   web/           pages: each handler reads, derives its view with pure functions
-                 (e.g. progressOf), and renders; typst.go swaps the
-                 template's paged layout for assignment-template-html.typ, and
-                 answer_annotations.go highlights the passages comments refer to.
-                 The admin pages are admin*.go and templates/admin_*.html;
-                 mcpserver saves assignments with the functions in
-                 admin_assignment.go, which check that the Typst compiles
+                 (e.g. progressOf), and renders. answer_annotations.go
+                 highlights the passages comments refer to. The admin pages are
+                 admin*.go and templates/admin_*.html
   mcpserver/     the tools that "lonemark mcp" serves to AI agents: courses and the
                  server itself (mcpserver.go), assignments (assignments.go), and
                  the guide that agents read (authoring-guide.md)

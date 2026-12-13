@@ -17,4 +17,4 @@ dev *args:
 
 # Update the built-in copy of typst-common from a checkout.
 sync-typst-common from="../typst-common":
-    cd {{ from }} && cp LICENSE.md assignment-template.typ base-style.typ deps.typ prelude.typ proof-env.typ {{ justfile_directory() }}/internal/typstcommon/files/
+    cd {{ from }} && cp LICENSE.md assignment-template.typ base-style.typ deps.typ prelude.typ proof-env.typ {{ justfile_directory() }}/internal/assignmenttypst/typst-common/

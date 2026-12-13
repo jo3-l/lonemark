@@ -14,11 +14,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jo3-l/lonemark/internal/answerfile"
+	"github.com/jo3-l/lonemark/internal/assignmenttypst"
 	"github.com/jo3-l/lonemark/internal/config"
 	"github.com/jo3-l/lonemark/internal/db"
 	"github.com/jo3-l/lonemark/internal/llmgrader"
-	"github.com/jo3-l/lonemark/internal/typstcommon"
 )
 
 var testDue = time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
@@ -47,7 +46,7 @@ func newTestSite(t *testing.T) *testSite {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { d.Close() })
-	renderer, err := NewTypstRenderer("typst", filepath.Join(dir, "cache"), typstcommon.Files())
+	renderer, err := assignmenttypst.NewRenderer("typst", filepath.Join(dir, "cache"), "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -79,7 +78,7 @@ func (site *testSite) submit(answer string) *httptest.ResponseRecorder {
 	if err != nil {
 		site.t.Fatal(err)
 	}
-	src := strings.Replace(answerfile.Template(a), answerfile.EmptySolution, "#solution["+answer+"]", 1)
+	src := strings.Replace(assignmenttypst.Template(a), assignmenttypst.EmptySolution, "#solution["+answer+"]", 1)
 	var form bytes.Buffer
 	mw := multipart.NewWriter(&form)
 	fw, _ := mw.CreateFormFile("files", "hw.typ")

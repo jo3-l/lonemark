@@ -1,6 +1,4 @@
-// Package answerfile generates the Typst file that students fill in with their
-// answers to an assignment, and cuts a filled-in copy back into those answers.
-package answerfile
+package assignmenttypst
 
 import (
 	"fmt"
@@ -11,8 +9,8 @@ import (
 	"github.com/jo3-l/lonemark/internal/db"
 )
 
-// ImportLine is the first line of every generated template.
-const ImportLine = `#import "typst-common/assignment-template.typ": *`
+// importLine is the first line of every generated template.
+const importLine = `#import "typst-common/assignment-template.typ": *`
 
 // EmptySolution is the answer placeholder after each problem block.
 const EmptySolution = "#solution[\n\n]"
@@ -20,16 +18,16 @@ const EmptySolution = "#solution[\n\n]"
 // Template generates a handout file for assignment a with solutions to be filled in.
 func Template(a *db.Assignment) string {
 	var b strings.Builder
-	b.WriteString(ImportLine + "\n")
-	b.WriteString(HeaderLine(a) + "\n")
+	b.WriteString(importLine + "\n")
+	b.WriteString(headerLine(a) + "\n")
 	for _, p := range a.Problems {
 		b.WriteString("\n" + problemBlock(p) + "\n\n" + EmptySolution + "\n")
 	}
 	return b.String()
 }
 
-// HeaderLine is the line of the template that sets up its paged layout.
-func HeaderLine(a *db.Assignment) string {
+// headerLine is the line of the template that sets up its paged layout.
+func headerLine(a *db.Assignment) string {
 	var args []string
 	if code := a.HeaderCode(); code != "" {
 		args = append(args, "course: "+strconv.Quote(code))
@@ -46,9 +44,9 @@ func HeaderLine(a *db.Assignment) string {
 	return "#show: assignment.with(" + strings.Join(args, ", ") + ")"
 }
 
-// IsHeaderLine reports whether line is a HeaderLine, of any assignment.
+// isHeaderLine reports whether line is a headerLine, of any assignment.
 // It's used by HTML export to replace the show rule with a HTML-specific one.
-func IsHeaderLine(line string) bool {
+func isHeaderLine(line string) bool {
 	line = strings.TrimSpace(line)
 	return line == "#show: assignment" ||
 		strings.HasPrefix(line, "#show: assignment.with(") && strings.HasSuffix(line, ")")
@@ -69,7 +67,7 @@ func problemBlock(p db.Problem) string {
 	return b.String()
 }
 
-// problemMarker begins p's block in the template. Cut finds the problem using it.
+// problemMarker begins p's block in the template. CutAnswers finds the problem using it.
 func problemMarker(p db.Problem) string {
 	label := p.ID
 	if p.Bonus {
@@ -78,8 +76,8 @@ func problemMarker(p db.Problem) string {
 	return "#problem[" + label + "]"
 }
 
-// Cut extracts the answers for each problem in assignment a from src.
-func Cut(a *db.Assignment, src string) (db.Answers, error) {
+// CutAnswers extracts the answers for each problem in assignment a from src.
+func CutAnswers(a *db.Assignment, src string) (db.Answers, error) {
 	// First find all the #problem[...] markers.
 	type block struct {
 		marker, problemID string

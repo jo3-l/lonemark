@@ -1,7 +1,6 @@
 package web
 
 import (
-	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json/v2"
@@ -15,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jo3-l/lonemark/internal/assignmenttypst"
 	"github.com/jo3-l/lonemark/internal/db"
 	"github.com/jo3-l/lonemark/internal/typst"
 )
@@ -118,7 +118,7 @@ func (s *Server) adminAssignment(w http.ResponseWriter, r *http.Request) {
 	for _, problem := range a.Problems {
 		statements = append(statements, problem.Statement)
 	}
-	for i, part := range s.typst.RenderHTMLParts(r.Context(), htmlHeader, statements, figures) {
+	for i, part := range s.typst.RenderHTMLParts(r.Context(), assignmenttypst.HTMLHeader, statements, figures) {
 		v.Problems = append(v.Problems, adminProblemItem{Problem: a.Problems[i], Points: formatPoints(a.Problems[i].Points),
 			Preview: problemPreview{template.HTML(part.HTML), part.Err}})
 	}
@@ -143,7 +143,7 @@ func (s *Server) adminPreview(w http.ResponseWriter, r *http.Request) {
 		figures = mergeFiles(saved, figures)
 	}
 	var preview problemPreview
-	html, err := s.typst.RenderHTML(r.Context(), typst.Job{Source: htmlHeader + "\n\n" + textField(r, "source") + "\n", Files: figures})
+	html, err := s.typst.RenderHTML(r.Context(), typst.Job{Source: assignmenttypst.HTMLHeader + "\n\n" + textField(r, "source") + "\n", Files: figures})
 	if err != nil {
 		preview.Err = err.Error()
 	}
@@ -164,7 +164,7 @@ func (s *Server) adminCreateAssignment(w http.ResponseWriter, r *http.Request) {
 	a := &db.Assignment{ID: textField(r, "id"), Course: course}
 	err = applyAssignmentForm(r, a)
 	if err == nil {
-		err = CreateAssignment(r.Context(), s.db, s.typst, a, figures, s.Now())
+		err = assignmenttypst.CreateIfCompiles(r.Context(), s.db, s.typst, a, figures, s.Now())
 	}
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusUnprocessableEntity)
@@ -183,7 +183,7 @@ func (s *Server) adminSaveAssignment(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusUnprocessableEntity)
 		return
 	}
-	err = UpdateAssignment(r.Context(), s.db, s.typst, a.Key(), func(a *db.Assignment, figures map[string][]byte) error {
+	err = assignmenttypst.UpdateIfCompiles(r.Context(), s.db, s.typst, a.Key(), func(a *db.Assignment, figures map[string][]byte) error {
 		version, err := assignmentVersion(a)
 		if err != nil {
 			return err
@@ -288,49 +288,6 @@ func applyAssignmentForm(r *http.Request, a *db.Assignment) error {
 		}
 		a.Problems = append(a.Problems, db.Problem{ID: id, Points: p, Bonus: bonuses[i] == "yes", Statement: normalizeText(statements[i]),
 			ShortStatement: normalizeText(shortStatements[i]), GradingNotes: normalizeText(gradingNotes[i])})
-	}
-	return nil
-}
-
-// CreateAssignment adds an assignment to d if it's valid and all its Typst
-// compiles. figures are the files that its statements use.
-func CreateAssignment(ctx context.Context, d *db.DB, r *typst.Renderer, a *db.Assignment, figures map[string][]byte, now time.Time) error {
-	if err := checkCompiles(ctx, r, a, figures); err != nil {
-		return err
-	}
-	return d.CreateAssignment(a, figures, now)
-}
-
-// UpdateAssignment changes an assignment in d with edit, if the result is valid
-// and all its Typst compiles. edit is called twice, and must make the same
-// changes both times; see db.UpdateAssignment.
-func UpdateAssignment(ctx context.Context, d *db.DB, r *typst.Renderer, assignmentKey string, edit func(a *db.Assignment, figures map[string][]byte) error, now time.Time) error {
-	// Compile an edited copy first: db.UpdateAssignment locks the database while
-	// it applies the edit, and compiling takes a while.
-	edited, err := d.Assignment(assignmentKey)
-	if err != nil {
-		return err
-	}
-	if edited == nil {
-		return fmt.Errorf("there is no assignment %q", assignmentKey)
-	}
-	figures, err := d.AssignmentFiles(assignmentKey)
-	if err != nil {
-		return err
-	}
-	if err := edit(edited, figures); err != nil {
-		return err
-	}
-	if err := checkCompiles(ctx, r, edited, figures); err != nil {
-		return err
-	}
-	return d.UpdateAssignment(assignmentKey, edit, now)
-}
-
-// checkCompiles returns an error if any of an assignment's Typst doesn't compile.
-func checkCompiles(ctx context.Context, r *typst.Renderer, a *db.Assignment, figures map[string][]byte) error {
-	if errs := CheckTypstCompiles(ctx, r, a, figures); len(errs) > 0 {
-		return errors.New(strings.Join(errs, "\n"))
 	}
 	return nil
 }

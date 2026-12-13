@@ -4,6 +4,7 @@ import (
 	"context"
 	"path/filepath"
 
+	"github.com/jo3-l/lonemark/internal/assignmenttypst"
 	"github.com/jo3-l/lonemark/internal/mcpserver"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -15,7 +16,7 @@ func serveMCP(home string) error {
 	if err != nil {
 		return err
 	}
-	renderer, err := newRenderer(cfg, filepath.Join(home, "cache"))
+	renderer, err := assignmenttypst.NewRenderer(cfg.Typst, filepath.Join(home, "cache"), cfg.TypstCommon)
 	if err != nil {
 		return err
 	}

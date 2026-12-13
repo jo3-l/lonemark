@@ -11,9 +11,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jo3-l/lonemark/internal/assignmenttypst"
 	"github.com/jo3-l/lonemark/internal/db"
-	"github.com/jo3-l/lonemark/internal/typstcommon"
-	"github.com/jo3-l/lonemark/internal/web"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -44,7 +43,7 @@ func newTestAgent(t *testing.T) *testAgent {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { d.Close() })
-	renderer, err := web.NewTypstRenderer("typst", filepath.Join(dir, "cache"), typstcommon.Files())
+	renderer, err := assignmenttypst.NewRenderer("typst", filepath.Join(dir, "cache"), "")
 	if err != nil {
 		t.Fatal(err)
 	}

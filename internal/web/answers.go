@@ -6,6 +6,7 @@ import (
 	"slices"
 	"sort"
 
+	"github.com/jo3-l/lonemark/internal/assignmenttypst"
 	"github.com/jo3-l/lonemark/internal/db"
 	"github.com/jo3-l/lonemark/internal/typst"
 )
@@ -62,7 +63,7 @@ func (s *Server) renderStatements(ctx context.Context, a *db.Assignment, figures
 	for _, p := range a.Problems {
 		parts = append(parts, p.SiteStatement())
 	}
-	return s.typst.RenderHTMLParts(ctx, htmlHeader, parts, figures)
+	return s.typst.RenderHTMLParts(ctx, assignmenttypst.HTMLHeader, parts, figures)
 }
 
 // renderSubmission renders the submitted answer to each problem, with
@@ -85,7 +86,7 @@ func (s *Server) renderSubmission(ctx context.Context, p progress, figures map[s
 			jobs = append(jobs, newAnswerJob(i, source, p.result(problem.ID)))
 		}
 	}
-	rendered := s.renderAnswers(ctx, useHTMLHeader(content.Answers.Preamble), mergeFiles(figures, content.Files), jobs)
+	rendered := s.renderAnswers(ctx, assignmenttypst.UseHTMLHeader(content.Answers.Preamble), mergeFiles(figures, content.Files), jobs)
 	for k, job := range jobs {
 		view := answerView{Source: job.source, HTML: template.HTML(rendered[k].html)}
 		if rendered[k].err != nil {
@@ -163,7 +164,7 @@ func (s *Server) renderFeedback(ctx context.Context, job answerJob, highlighted 
 		texts = append(texts, c.Comment)
 	}
 	html := make([]template.HTML, len(texts))
-	for i, part := range s.typst.RenderHTMLParts(ctx, htmlHeader, texts, nil) {
+	for i, part := range s.typst.RenderHTMLParts(ctx, assignmenttypst.HTMLHeader, texts, nil) {
 		html[i] = template.HTML(part.HTML)
 		if part.Err != "" {
 			html[i] = template.HTML("<p>" + template.HTMLEscapeString(texts[i]) + "</p>")

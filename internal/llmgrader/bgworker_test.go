@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jo3-l/lonemark/internal/answerfile"
+	"github.com/jo3-l/lonemark/internal/assignmenttypst"
 	"github.com/jo3-l/lonemark/internal/config"
 	"github.com/jo3-l/lonemark/internal/db"
 )
@@ -120,8 +120,8 @@ func (wt *workerTest) assignment() *db.Assignment {
 func (wt *workerTest) submit(answer string, at time.Time) db.Submission {
 	wt.t.Helper()
 	a := wt.assignment()
-	src := strings.Replace(answerfile.Template(a), answerfile.EmptySolution, answer, 1)
-	answers, err := answerfile.Cut(a, src)
+	src := strings.Replace(assignmenttypst.Template(a), assignmenttypst.EmptySolution, answer, 1)
+	answers, err := assignmenttypst.CutAnswers(a, src)
 	if err != nil {
 		wt.t.Fatal(err)
 	}

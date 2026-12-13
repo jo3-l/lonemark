@@ -1,4 +1,4 @@
-package answerfile
+package assignmenttypst
 
 import (
 	"strings"
@@ -25,10 +25,10 @@ func testAssignment() *db.Assignment {
 func TestTemplateRoundTrip(t *testing.T) {
 	a := testAssignment()
 	tpl := Template(a)
-	if !strings.HasPrefix(tpl, ImportLine+"\n#show: assignment.with(course: \"CS 341\", num: 3)\n") {
+	if !strings.HasPrefix(tpl, importLine+"\n#show: assignment.with(course: \"CS 341\", num: 3)\n") {
 		t.Fatalf("unexpected header:\n%s", tpl)
 	}
-	s, err := Cut(a, tpl)
+	s, err := CutAnswers(a, tpl)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -37,7 +37,7 @@ func TestTemplateRoundTrip(t *testing.T) {
 			t.Errorf("template answer %s should be empty, got %q", id, ans)
 		}
 	}
-	if s.Preamble != ImportLine+"\n"+HeaderLine(a) {
+	if s.Preamble != importLine+"\n"+headerLine(a) {
 		t.Errorf("preamble = %q", s.Preamble)
 	}
 }
@@ -45,11 +45,11 @@ func TestTemplateRoundTrip(t *testing.T) {
 func TestHeaderLine(t *testing.T) {
 	a := testAssignment()
 	a.Code, a.Num = "CS 341E", "3b"
-	if got, want := HeaderLine(a), `#show: assignment.with(course: "CS 341E", num: "3b")`; got != want {
+	if got, want := headerLine(a), `#show: assignment.with(course: "CS 341E", num: "3b")`; got != want {
 		t.Errorf("with its own code: %s, want %s", got, want)
 	}
 	a.Code, a.Course.Code, a.Num = "", "", nil
-	if got, want := HeaderLine(a), "#show: assignment"; got != want {
+	if got, want := headerLine(a), "#show: assignment"; got != want {
 		t.Errorf("without a code or number: %s, want %s", got, want)
 	}
 }
@@ -61,13 +61,13 @@ func TestBonusProblem(t *testing.T) {
 	if !strings.Contains(tpl, "#problem[2(b) (bonus)][\n") {
 		t.Fatalf("bonus not labelled:\n%s", tpl)
 	}
-	s, err := Cut(a, strings.TrimSuffix(tpl, EmptySolution+"\n")+"#solution[ok]")
+	s, err := CutAnswers(a, strings.TrimSuffix(tpl, EmptySolution+"\n")+"#solution[ok]")
 	if err != nil || s.ByProblem["2(b)"] != "#solution[ok]" {
 		t.Errorf("got %+v, %v", s, err)
 	}
 }
 
-func TestCut(t *testing.T) {
+func TestCutAnswers(t *testing.T) {
 	a := testAssignment()
 	tpl := Template(a)
 	fill := func(id, ans string) func(string) string {
@@ -96,7 +96,7 @@ func TestCut(t *testing.T) {
 				return strings.Replace(s, "\n\n#problem[1]", "\n#let lem = 1\n\n#problem[1]", 1)
 			},
 			answers:  map[string]string{"1": "", "2(a)": "", "2(b)": ""},
-			preamble: ImportLine + "\n#show: assignment.with(course: \"CS 341\", num: 3)\n#let lem = 1",
+			preamble: importLine + "\n#show: assignment.with(course: \"CS 341\", num: 3)\n#let lem = 1",
 		},
 		{
 			name:    "whitespace-only solution is empty",
@@ -154,7 +154,7 @@ func TestCut(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			s, err := Cut(a, tc.edit(tpl))
+			s, err := CutAnswers(a, tc.edit(tpl))
 			if tc.err != "" {
 				if err == nil || !strings.Contains(err.Error(), tc.err) {
 					t.Fatalf("err = %v, want %q", err, tc.err)

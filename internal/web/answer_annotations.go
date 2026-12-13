@@ -12,7 +12,7 @@ import (
 
 // annotation ties a grader comment to the passage of the answer it's about:
 // Quote is wrapped as #lm-mark(N)[...] (defined in
-// assignment-template-html.typ), which highlights and numbers it.
+// assignmenttypst/assignment-template-html.typ), which highlights and numbers it.
 type annotation struct {
 	N     int
 	Quote string

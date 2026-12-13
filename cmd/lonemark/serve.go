@@ -14,6 +14,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/jo3-l/lonemark/internal/assignmenttypst"
 	"github.com/jo3-l/lonemark/internal/config"
 	"github.com/jo3-l/lonemark/internal/db"
 	"github.com/jo3-l/lonemark/internal/llmgrader"
@@ -58,7 +59,7 @@ func serve(home, addr string, logger *log.Logger) error {
 	defer d.Close()
 
 	// 3. Set up the Typst renderer and the LLM grading worker.
-	renderer, err := newRenderer(cfg, filepath.Join(home, "cache"))
+	renderer, err := assignmenttypst.NewRenderer(cfg.Typst, filepath.Join(home, "cache"), cfg.TypstCommon)
 	if err != nil {
 		return err
 	}
