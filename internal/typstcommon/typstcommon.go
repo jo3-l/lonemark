@@ -1,6 +1,5 @@
 // Package typstcommon is the built-in copy of typst-common, the Typst library
-// that assignments use, without the parts they don't (notes-template.typ).
-// Update it with "just sync-typst-common".
+// that assignments use. Update it with "just sync-typst-common".
 package typstcommon
 
 import (
