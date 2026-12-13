@@ -5,14 +5,11 @@ package mcpserver
 import (
 	"context"
 	_ "embed"
-	"errors"
 	"fmt"
-	"strings"
 	"time"
 
 	"github.com/jo3-l/lonemark/internal/db"
 	"github.com/jo3-l/lonemark/internal/typsthtml"
-	"github.com/jo3-l/lonemark/internal/web"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -158,14 +155,6 @@ func (t *tools) saveCourse(_ context.Context, _ *mcp.CallToolRequest, args saveC
 		return nil, nil, err
 	}
 	return textResult(outcome + " the course " + course.ID + "."), nil, nil
-}
-
-// checkCompiles returns an error if any of an assignment's Typst doesn't compile.
-func (t *tools) checkCompiles(ctx context.Context, a *db.Assignment, figures map[string][]byte) error {
-	if errs := web.CheckTypstCompiles(ctx, t.typst, a, figures); len(errs) > 0 {
-		return errors.New("nothing was saved:\n" + strings.Join(errs, "\n"))
-	}
-	return nil
 }
 
 func lookupAssignment(d *db.DB, assignmentKey string) (*db.Assignment, error) {

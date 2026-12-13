@@ -1,0 +1,33 @@
+{{define "admin_course.html"}}{{template "head" .}}
+<h1>{{if .New}}New course{{else}}{{.Course.Name}}{{end}}</h1>
+{{template "admin-notice" .}}
+{{if .Saved}}<div class="notice" role="status">Saved.</div>{{end}}
+{{if .Adhoc}}<p class="meta">For assignments that aren't part of a course. It's built in, so it has no settings.</p>
+{{else}}
+<section class="card">
+  <h2>Details</h2>
+  <form method="post" action="{{.Action}}">
+    <div class="fields">
+      {{if .New}}<label class="field"><span>ID</span><input name="id" value="{{.Course.ID}}" placeholder="cs341" required><small>Used in links, so it can't be changed later. Lowercase letters, digits, - and _.</small></label>{{end}}
+      <label class="field"><span>Name</span><input name="name" value="{{.Course.Name}}" placeholder="CS 341: Algorithms" required></label>
+      <label class="field"><span>Code</span><input name="code" value="{{.Course.Code}}" placeholder="CS 341"><small>Optional. Shown on the site and in templates.</small></label>
+    </div>
+    <label class="field"><span>Grader prompt</span><textarea name="grader_prompt">{{.Course.GraderPrompt}}</textarea><small>Optional. Replaces the default prompt of the LLM that grades this course.</small></label>
+    <button class="btn">{{if .New}}Create course{{else}}Save{{end}}</button>
+  </form>
+</section>
+{{end}}
+{{if not .New}}
+<section class="card">
+  <div class="ch"><h2>Assignments</h2><a class="btn" href="{{.Action}}/new-assignment">New assignment</a></div>
+  {{template "admin-assignment-table" .Assignments}}
+</section>
+{{if not .Adhoc}}
+<details class="delete">
+  <summary>Delete course</summary>
+  {{if .Assignments}}<p class="meta">A course can only be deleted once it has no assignments.</p>
+  {{else}}<form method="post" action="{{.Action}}/delete"><p class="meta">This can't be undone.</p><button class="btn danger">Delete {{.Course.Name}}</button></form>{{end}}
+</details>
+{{end}}
+{{end}}
+{{template "foot" .}}{{end}}

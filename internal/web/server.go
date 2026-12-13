@@ -1,4 +1,5 @@
-// Package web serves the student-facing pages.
+// Package web serves the site: the student-facing pages, and the admin pages for
+// managing courses and assignments (admin*.go).
 package web
 
 import (
@@ -48,7 +49,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /a/{course}/{id}/template", s.downloadTemplate)
 	mux.HandleFunc("POST /a/{course}/{id}/submit", s.submit)
 	mux.Handle("GET /fonts/", fontHandler())
-	return mux
+	s.handleAdmin(mux)
+	// There is no login, so stop other websites from submitting forms to this one.
+	return http.NewCrossOriginProtection().Handler(mux)
 }
 
 // page is the data every page template gets.
@@ -57,6 +60,7 @@ type page struct {
 	Style   template.CSS // Typst's MathML CSS
 	Nav     []navItem    // the sidebar's courses
 	Current string       // the current course's ID, highlighted in the sidebar
+	Admin   bool         // whether it's an admin page
 	Crumbs  []crumb      // the breadcrumb trail; the last one is the current page
 }
 
@@ -106,6 +110,20 @@ func (s *Server) lookupAssignment(w http.ResponseWriter, r *http.Request) *db.As
 		http.NotFound(w, r)
 	}
 	return a
+}
+
+// lookupCourse finds the course named in the URL. If there is none, or it can't
+// be read, it responds with an error and returns nil.
+func (s *Server) lookupCourse(w http.ResponseWriter, r *http.Request) *db.Course {
+	co, err := s.db.Course(r.PathValue("course"))
+	if err != nil {
+		s.serverError(w, err)
+		return nil
+	}
+	if co == nil {
+		http.NotFound(w, r)
+	}
+	return co
 }
 
 // fontHandler serves the bundled fonts. They never change between builds,

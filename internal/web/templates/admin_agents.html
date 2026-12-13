@@ -1,0 +1,42 @@
+{{define "admin_agents.html"}}{{template "head" .}}
+<div class="head"><div class="l">
+  <h1>Connect an agent</h1>
+  <div class="meta">AI agents can create and edit courses and assignments for you. Set up the ones you use, then ask for what you want, such as "turn this PDF into an assignment for CS 341, due Friday". If you run lonemark with <code>-home</code>, add the same option, with the folder's full path, after <code>mcp</code>.</div>
+</div></div>
+<section class="card">
+  <h2>Claude Code</h2>
+  <p class="meta">Run this in a terminal.</p>
+  {{template "copybox" "claude mcp add --scope user lonemark -- lonemark mcp"}}
+</section>
+<section class="card">
+  <h2>Claude Desktop</h2>
+  <p class="meta">In Settings → Developer → Edit Config, add this to <code>claude_desktop_config.json</code>. If the file already has <code>mcpServers</code>, add only the <code>lonemark</code> entry to it. Then restart the app.</p>
+  {{template "copybox" .ClaudeDesktop}}
+</section>
+<section class="card">
+  <h2>Codex and the ChatGPT desktop app</h2>
+  <p class="meta">Run this in a terminal. The Codex CLI, its IDE extension and the ChatGPT desktop app share the setting.</p>
+  {{template "copybox" `codex mcp add lonemark --env PATH="$PATH" -- "$(which lonemark)" mcp`}}
+</section>
+<section class="card">
+  <h2>Other agents</h2>
+  <p class="meta">Any agent that supports local (stdio) MCP servers works. Have it run this command. If it can't find <code>lonemark</code> or <code>typst</code>, give it the full path and a <code>PATH</code>, as for Claude Desktop.</p>
+  {{template "copybox" "lonemark mcp"}}
+</section>
+<script type="module">
+for (const button of document.querySelectorAll('.copybox button')) {
+  button.addEventListener('click', async () => {
+    const code = button.previousElementSibling;
+    try {
+      await navigator.clipboard.writeText(code.textContent);
+      button.textContent = 'Copied';
+      setTimeout(() => { button.textContent = 'Copy'; }, 1500);
+    } catch {
+      getSelection().selectAllChildren(code); // ready to copy by hand
+    }
+  });
+}
+</script>
+{{template "foot" .}}{{end}}
+
+{{define "copybox"}}<div class="copybox"><pre class="src">{{.}}</pre><button class="btn plain" type="button">Copy</button></div>{{end}}

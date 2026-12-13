@@ -1,0 +1,12 @@
+{{define "admin_home.html"}}{{template "head" .}}
+<div class="head">
+  <h1>Courses</h1>
+  <div class="actions"><a href="/admin/agents">Connect an agent</a><a class="btn" href="/admin/new-course">New course</a></div>
+</div>
+{{range .Courses}}
+<section class="card">
+  <div class="ch"><h2><a href="{{.Href}}">{{.Name}}</a></h2><div class="actions"><a href="{{.NewHref}}">New assignment</a></div></div>
+  {{template "admin-assignment-table" .Assignments}}
+</section>
+{{end}}
+{{template "foot" .}}{{end}}

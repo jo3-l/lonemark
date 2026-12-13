@@ -151,14 +151,16 @@ details summary::-webkit-details-marker{display:none}
 .dueitem .pill{font-size:13px;padding:1px 9px}
 .empty{padding:16px 0 18px;text-align:center;color:var(--muted)}
 @media (max-width:900px){.home{grid-template-columns:1fr}}
+{{if .Admin}}{{template "admin-style"}}{{end}}
 {{.Style}}
 </style>
 </head>
 <body>
 <aside class="side">
-  <a class="brand" href="/">lonemark</a>
+  <a class="brand" href="{{if .Admin}}/admin{{else}}/{{end}}">lonemark{{if .Admin}} <span class="meta">Admin</span>{{end}}</a>
   <h4>Courses</h4>
   <nav>{{$cur := .Current}}{{range .Nav}}<a href="{{.Href}}"{{if eq .ID $cur}} class="cur"{{end}}>{{.Label}}</a>{{end}}</nav>
+  {{if .Admin}}<nav class="other"><a href="/admin/agents">Connect an agent</a><a href="/">Back to student view</a></nav>{{end}}
 </aside>
 <div>
 <div class="crumbs">{{range $i, $c := .Crumbs}}{{if $i}}<span class="sep">/</span>{{end}}{{if $c.Href}}<a href="{{$c.Href}}">{{$c.Label}}</a>{{else}}{{$c.Label}}{{end}}{{end}}</div>

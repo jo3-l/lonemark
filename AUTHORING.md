@@ -1,8 +1,9 @@
 # Managing courses and assignments
 
-Courses and assignments are stored in lonemark's database, `lonemark.db`. AI agents
-can create and edit them with the tools that `lonemark mcp` serves. What they
-contain and how to write them is in
+Courses and assignments are stored in lonemark's database, `lonemark.db`. Manage them
+on the site's admin pages, at `/admin`, or have an AI agent create and edit them with
+the tools that `lonemark mcp` serves. Whole courses and assignments can only be
+deleted on the admin pages. What courses and assignments contain and how to write them is in
 [`internal/mcpserver/authoring-guide.md`](internal/mcpserver/authoring-guide.md),
 which the tools also give to agents.
 
@@ -11,20 +12,22 @@ The database is in the home folder: `~/.lonemark/`, unless `$LONEMARK_HOME` or
 
 ## Connecting an agent
 
+The admin page "Connect an agent" has these instructions ready to copy.
+
 Run `lonemark` once first, to set up the home folder. The site doesn't have to be
-running while an agent works. Replace `/path/to/lonemark` with the output of
-`which lonemark`.
+running while an agent works. These commands need `lonemark` on your `PATH`. If you
+run it with `-home`, add the same option, with the folder's full path, after `mcp`.
 
 **Claude Code**
 
 ```sh
-claude mcp add --scope user lonemark -- /path/to/lonemark mcp
+claude mcp add --scope user lonemark -- lonemark mcp
 ```
 
 **Codex** (the CLI, the IDE extension and the ChatGPT desktop app share this)
 
 ```sh
-codex mcp add lonemark -- /path/to/lonemark mcp
+codex mcp add lonemark --env PATH="$PATH" -- "$(which lonemark)" mcp
 ```
 
 **Claude Desktop:** add this to `claude_desktop_config.json` (Settings → Developer →
@@ -42,9 +45,9 @@ Edit Config), then restart the app:
 }
 ```
 
-Desktop apps don't get your shell's `PATH`, so `env` has to include the folder that
-`typst` is in. For the ChatGPT desktop app, pass it to `codex mcp add` with
-`--env PATH=...`.
+Desktop apps don't get your shell's `PATH`, so they need the full path of `lonemark`
+(the output of `which lonemark`) and a `PATH` with the folder that `typst` is in. The
+Codex command fills in both.
 
 ## `lonemark.toml`
 

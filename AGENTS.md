@@ -59,7 +59,10 @@ internal/
   web/           pages: each handler reads, derives its view with pure functions
                  (e.g. progressOf), and renders; typst.go swaps the
                  template's paged layout for assignment-template-html.typ, and
-                 answer_annotations.go highlights the passages comments refer to
+                 answer_annotations.go highlights the passages comments refer to.
+                 The admin pages are admin*.go and templates/admin_*.html;
+                 mcpserver saves assignments with the functions in
+                 admin_assignment.go, which check that the Typst compiles
   mcpserver/     the tools that "lonemark mcp" serves to AI agents: courses and the
                  server itself (mcpserver.go), assignments (assignments.go), and
                  the guide that agents read (authoring-guide.md)

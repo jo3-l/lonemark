@@ -15,13 +15,8 @@ type courseRow struct {
 }
 
 func (s *Server) course(w http.ResponseWriter, r *http.Request) {
-	co, err := s.db.Course(r.PathValue("course"))
-	if err != nil {
-		s.serverError(w, err)
-		return
-	}
+	co := s.lookupCourse(w, r)
 	if co == nil {
-		http.NotFound(w, r)
 		return
 	}
 	assignments, err := s.db.Assignments(co.ID)

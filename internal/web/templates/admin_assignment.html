@@ -1,0 +1,249 @@
+{{define "admin_assignment.html"}}{{template "head" .}}
+<div class="head">
+  <div class="l"><h1>{{if .New}}New assignment{{else}}{{.Assignment.Title}}{{end}}</h1>{{if .Meta}}<div class="meta">{{join .Meta " · "}}</div>{{end}}</div>
+  {{if not .New}}<div class="actions"><a href="{{.StudentViewHref}}">Open in student view</a></div>{{end}}
+</div>
+
+<form id="assignment" method="post" action="{{.Action}}" enctype="multipart/form-data">
+  <input type="hidden" name="version" value="{{.Version}}">
+  <section class="card">
+    {{if .New}}
+    <div class="fields">
+      {{template "title-field" .Assignment}}
+      <label class="field"><span>ID</span><input name="id" placeholder="a3" required><small>Used in links, so it can't be changed later. Lowercase letters, digits, - and _.</small></label>
+    </div>
+    {{end}}
+    <label class="field due"><span>Due</span><input name="due" type="datetime-local" value="{{.Due}}" required><small>In this computer's time zone ({{.TimeZone}}).</small></label>
+    <details>
+      <summary>More settings</summary>
+      <div class="stack">
+        {{if not .New}}{{template "title-field" .Assignment}}{{end}}
+        <div class="fields">
+          <label class="field"><span>Short title</span><input name="short_title" value="{{.Assignment.ShortTitle}}" placeholder="A3"><small>Optional. Used in lists.</small></label>
+          <label class="field"><span>Number</span><input name="number" value="{{with .Assignment.Num}}{{.}}{{end}}" placeholder="3"><small>Optional. In the template's header.</small></label>
+          <label class="field"><span>Code</span><input name="code" value="{{.Assignment.Code}}"><small>Optional. Replaces the course's code in the template's header.</small></label>
+        </div>
+        <details>
+          <summary>Grading notes for every problem (may contain spoilers)</summary>
+          <label class="field"><small>Only the grader sees these.</small><textarea name="grading_notes" aria-label="Grading notes for every problem">{{.Assignment.GradingNotes}}</textarea></label>
+        </details>
+      </div>
+    </details>
+  </section>
+
+  <h2 class="sec">Problems</h2>
+  <div class="problems">
+    <div class="problems" id="problem-list">{{range .Problems}}{{template "problem-item" .}}{{end}}</div>
+    <button class="gap" type="button">+ Add problem</button>
+  </div>
+
+  <section class="card">
+    <h2>Figures</h2>
+    <p class="meta">Images that statements use, as in <code>#image("heap.svg", alt: "...")</code>. The grader only sees the alt text.</p>
+    {{if .Figures}}<ul class="figs">{{range .Figures}}<li>{{.}}<label class="check"><input type="checkbox" name="remove_figure" value="{{.}}">Remove</label></li>{{end}}</ul>{{end}}
+    <div class="up">
+      <label for="figures">Add figures. One with the same name as an existing figure replaces it.</label>
+      <input id="figures" name="figures" type="file" multiple accept="{{.FigureTypes}}">
+    </div>
+  </section>
+
+  <div class="savebar">
+    <div class="notice bad" id="save-error" role="alert" hidden></div>
+    <div class="actions">
+      <button class="btn" id="save">{{if .New}}Create assignment{{else}}Save{{end}}</button>
+      <span class="meta" id="save-status" role="status">{{if .Saved}}Saved.{{end}}</span>
+    </div>
+  </div>
+</form>
+<template id="blank-problem">{{template "problem-item" .BlankProblem}}</template>
+
+{{if not .New}}
+<details class="delete">
+  <summary>Delete assignment</summary>
+  {{if .Submitted}}<p class="meta">It can't be deleted, since it has submissions.</p>
+  {{else}}<form method="post" action="{{.Action}}/delete"><p class="meta">This deletes its problems and figures, and can't be undone.</p><button class="btn danger">Delete {{.Assignment.Title}}</button></form>{{end}}
+</details>
+{{end}}
+{{template "assignment-script" .}}
+{{template "foot" .}}{{end}}
+
+{{define "title-field"}}<label class="field"><span>Title</span><input name="title" value="{{.Title}}" placeholder="Assignment 3" required></label>{{end}}
+
+{{/* A problem, whose fields are hidden until it's edited, and the button that adds one above it. */}}
+{{define "problem-item"}}
+<div class="item{{if .Editing}} editing{{end}}">
+  <button class="gap" type="button">+ Add problem</button>
+  <article class="card">
+    <div class="ch">
+      <h2><span class="handle" role="button" tabindex="0" draggable="true" title="Drag to reorder, or press ↑ or ↓" aria-label="Reorder: press up or down">⠿</span><span class="heading">{{if .Problem.ID}}Q{{.Problem.ID}}{{else}}New problem{{end}}</span> <span class="bonus worth">{{.Points}} points{{if .Problem.Bonus}}, bonus{{end}}</span></h2>
+      <div class="actions"><button class="linkbtn remove" type="button">Remove</button><button class="linkbtn edit" type="button">{{if .Editing}}Done{{else}}Edit{{end}}</button></div>
+    </div>
+    <div class="fields edit-only">
+      <label class="field"><span>ID</span><input name="problem_id" value="{{.Problem.ID}}" placeholder="2(a)" required></label>
+      <label class="field"><span>Points</span><input name="problem_points" type="number" min="0.5" step="0.5" value="{{.Points}}" required></label>
+      <label class="field"><span>Counts as</span><select name="problem_bonus"><option value="no">Regular</option><option value="yes"{{if .Problem.Bonus}} selected{{end}}>Bonus</option></select></label>
+    </div>
+    <div class="editor">
+      <label class="field edit-only"><span>Statement (Typst)</span><textarea class="code" name="problem_statement" spellcheck="false" required>{{.Problem.Statement}}</textarea></label>
+      <div class="field"><span class="edit-only">Preview</span><div class="preview">{{template "problem-preview" .Preview}}</div></div>
+    </div>
+    <label class="field edit-only"><span>Short statement</span><input name="problem_short_statement" value="{{.Problem.ShortStatement}}" placeholder="Sorting lower bound"><small>Optional. The site shows this instead of the statement. The template and grader always get the full statement.</small></label>
+    <details class="edit-only">
+      <summary>Grading notes for this problem (may contain spoilers)</summary>
+      <label class="field"><small>Only the grader sees these.</small><textarea name="problem_grading_notes" aria-label="Grading notes for this problem">{{.Problem.GradingNotes}}</textarea></label>
+    </details>
+  </article>
+</div>
+{{end}}
+
+{{define "problem-preview"}}{{if .Err}}<div class="err">This doesn't compile:<pre>{{.Err}}</pre></div>{{else}}<div class="typ stmt">{{.HTML}}</div>{{end}}{{end}}
+
+{{define "assignment-script"}}
+<script type="module">
+const form = document.getElementById('assignment'), list = document.getElementById('problem-list');
+const figures = document.getElementById('figures'), saveButton = document.getElementById('save');
+const saveError = document.getElementById('save-error'), saveStatus = document.getElementById('save-status');
+
+// Unsaved changes
+
+let unsaved = false;
+function setUnsaved() {
+  unsaved = true;
+  saveStatus.textContent = 'Unsaved changes';
+}
+form.addEventListener('input', setUnsaved);
+addEventListener('beforeunload', (e) => { if (unsaved) e.preventDefault(); });
+
+form.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  saveButton.disabled = true;
+  saveError.hidden = true;
+  try {
+    const response = await fetch(form.getAttribute('action'), {method: 'POST', body: new FormData(form)});
+    if (response.ok) {
+      unsaved = false;
+      history.replaceState(null, '', response.url);
+      location.reload();
+      return;
+    }
+    saveError.textContent = `Nothing was saved.\n${await response.text()}`;
+  } catch (err) {
+    saveError.textContent = `Nothing was saved: ${err.message}`;
+  }
+  saveError.hidden = false;
+  saveButton.disabled = false;
+});
+// Show a field that the browser says is wrong.
+form.addEventListener('invalid', (e) => {
+  const item = e.target.closest('.item'), details = e.target.closest('details');
+  if (item) setEditing(item, true);
+  if (details) details.open = true;
+}, true);
+
+// Editing problems
+
+function setEditing(item, editing) {
+  item.classList.toggle('editing', editing);
+  item.querySelector('.edit').textContent = editing ? 'Done' : 'Edit';
+}
+function field(item, name) { return item.querySelector(`[name=problem_${name}]`); }
+
+function addProblem(gap) {
+  const item = document.getElementById('blank-problem').content.firstElementChild.cloneNode(true);
+  const below = gap.closest('.item');
+  if (below) below.before(item);
+  else list.append(item);
+  // Number it after the one above, unless that is taken.
+  const above = item.previousElementSibling, number = above ? field(above, 'id').value : '0';
+  const taken = [...list.children].map((other) => field(other, 'id').value);
+  if (/^\d+$/.test(number) && !taken.includes(String(+number + 1))) field(item, 'id').value = +number + 1;
+  updateHeading(item);
+  field(item, 'statement').focus();
+  setUnsaved();
+}
+
+list.parentElement.addEventListener('click', (e) => {
+  const item = e.target.closest('.item');
+  if (e.target.matches('.gap')) addProblem(e.target);
+  else if (e.target.matches('.edit')) setEditing(item, !item.classList.contains('editing'));
+  else if (e.target.matches('.remove')) {
+    item.remove();
+    setUnsaved();
+  }
+});
+
+function updateHeading(item) {
+  const id = field(item, 'id').value;
+  item.querySelector('.heading').textContent = id ? `Q${id}` : 'New problem';
+  const bonus = field(item, 'bonus').value === 'yes' ? ', bonus' : '';
+  item.querySelector('.worth').textContent = `${field(item, 'points').value} points${bonus}`;
+}
+
+async function updatePreview(item) {
+  item.previewRequest?.abort();
+  item.previewRequest = new AbortController();
+  const signal = item.previewRequest.signal, preview = item.querySelector('.preview');
+  const body = new FormData();
+  body.append('assignment', {{if .New}}''{{else}}{{.Assignment.Key}}{{end}});
+  body.append('source', field(item, 'statement').value);
+  for (const file of figures.files) body.append('figures', file);
+  try {
+    const response = await fetch('/admin/preview', {method: 'POST', body: body, signal: signal});
+    const text = await response.text();
+    if (response.ok) preview.innerHTML = text;
+    else preview.textContent = text;
+  } catch (err) {
+    if (signal.aborted) return; // a newer preview is on its way
+    preview.textContent = `The preview is unavailable: ${err.message}`;
+  }
+  preview.classList.remove('stale');
+}
+list.addEventListener('input', (e) => {
+  const item = e.target.closest('.item');
+  updateHeading(item);
+  if (e.target.name !== 'problem_statement') return;
+  item.querySelector('.preview').classList.add('stale');
+  clearTimeout(item.previewTimer);
+  item.previewTimer = setTimeout(updatePreview, 300, item);
+});
+figures.addEventListener('change', () => { [...list.children].forEach(updatePreview); });
+
+// Reordering problems, by dragging their handles or with the arrow keys
+
+let dragged;
+list.addEventListener('dragstart', (e) => {
+  if (!e.target.matches?.('.handle')) return; // such as selected text
+  dragged = e.target.closest('.item');
+  dragged.classList.add('dragged');
+  e.dataTransfer.effectAllowed = 'move';
+  e.dataTransfer.setDragImage(dragged, 20, 20);
+});
+list.addEventListener('dragover', (e) => {
+  if (!dragged) return;
+  e.preventDefault();
+  const over = e.target.closest('.item');
+  if (!over || over === dragged) return;
+  const box = over.getBoundingClientRect();
+  if (e.clientY < box.top + box.height / 2) over.before(dragged);
+  else over.after(dragged);
+});
+list.addEventListener('drop', (e) => { if (dragged) e.preventDefault(); });
+list.addEventListener('dragend', () => {
+  if (!dragged) return;
+  dragged.classList.remove('dragged');
+  dragged = null;
+  setUnsaved();
+});
+list.addEventListener('keydown', (e) => {
+  if (!e.target.matches('.handle') || (e.key !== 'ArrowUp' && e.key !== 'ArrowDown')) return;
+  e.preventDefault();
+  const item = e.target.closest('.item');
+  // Move the neighbour instead of the item, which would lose the focus.
+  if (e.key === 'ArrowUp' && item.previousElementSibling) item.after(item.previousElementSibling);
+  else if (e.key === 'ArrowDown' && item.nextElementSibling) item.before(item.nextElementSibling);
+  else return;
+  item.scrollIntoView({block: 'nearest'});
+  setUnsaved();
+});
+</script>
+{{end}}

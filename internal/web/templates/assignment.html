@@ -63,23 +63,22 @@
 </section>
 {{end}}
 
-<script>
+<script type="module">
 // Click a comment to highlight its passage (and vice versa).
 function toggle(e) {
-  var t = e.target.closest('.cm[data-c], mark[data-c]');
-  if (!t) return;
-  var card = t.closest('.card'), n = t.dataset.c;
-  var on = !t.classList.contains('on');
-  card.querySelectorAll('.on').forEach(function (x) { x.classList.remove('on'); });
-  if (!on) return;
-  card.querySelectorAll('[data-c="' + n + '"]').forEach(function (x) { x.classList.add('on'); });
-  if (t.tagName !== 'MARK') {
-    var m = card.querySelector('mark[data-c="' + n + '"]');
-    if (m) m.scrollIntoView({block: 'nearest', behavior: 'smooth'});
+  const clicked = e.target.closest('.cm[data-c], mark[data-c]');
+  if (!clicked) return;
+  const card = clicked.closest('.card'), n = clicked.dataset.c;
+  const turnOn = !clicked.classList.contains('on');
+  for (const el of card.querySelectorAll('.on')) el.classList.remove('on');
+  if (!turnOn) return;
+  for (const el of card.querySelectorAll(`[data-c="${n}"]`)) el.classList.add('on');
+  if (clicked.tagName !== 'MARK') {
+    card.querySelector(`mark[data-c="${n}"]`)?.scrollIntoView({block: 'nearest', behavior: 'smooth'});
   }
 }
 document.addEventListener('click', toggle);
-document.addEventListener('keydown', function (e) {
+document.addEventListener('keydown', (e) => {
   if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('.cm[data-c]')) { e.preventDefault(); toggle(e); }
 });
 </script>

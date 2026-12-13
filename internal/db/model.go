@@ -3,6 +3,7 @@ package db
 import (
 	"cmp"
 	"slices"
+	"strconv"
 	"time"
 )
 
@@ -39,6 +40,18 @@ type Assignment struct {
 	Code         string // "" to use the course's; see HeaderCode
 	GradingNotes string
 	Problems     []Problem
+}
+
+// ParseNum returns an assignment's Num as someone typed it: an integer if it is
+// one, or nil if it's empty.
+func ParseNum(s string) any {
+	if s == "" {
+		return nil
+	}
+	if n, err := strconv.ParseInt(s, 10, 64); err == nil {
+		return n
+	}
+	return s
 }
 
 // Key identifies the assignment: "cs341/a3" or "adhoc/measure-warmup".

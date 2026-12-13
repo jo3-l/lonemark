@@ -8,12 +8,12 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
 	"github.com/jo3-l/lonemark/internal/db"
 	"github.com/jo3-l/lonemark/internal/typsthtml"
+	"github.com/jo3-l/lonemark/internal/web"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -103,14 +103,11 @@ func (t *tools) createAssignment(ctx context.Context, _ *mcp.CallToolRequest, ar
 		return nil, nil, fmt.Errorf("there is no course %q; create it with save_course first", args.Course)
 	}
 	a := &db.Assignment{ID: args.ID, Course: course, Title: args.Title, ShortTitle: args.ShortTitle, Due: args.Due,
-		Num: parseNumber(args.Number), Code: args.Code, GradingNotes: args.GradingNotes}
+		Num: db.ParseNum(args.Number), Code: args.Code, GradingNotes: args.GradingNotes}
 	for _, p := range args.Problems {
 		a.Problems = append(a.Problems, db.Problem(p))
 	}
-	if err := t.checkCompiles(ctx, a, figures); err != nil {
-		return nil, nil, err
-	}
-	if err := d.CreateAssignment(a, figures, t.now()); err != nil {
+	if err := web.CreateAssignment(ctx, d, t.typst, a, figures, t.now()); err != nil {
 		return nil, nil, err
 	}
 	return textResult(fmt.Sprintf("Created %s, with %d problem(s), due %s.", a.Key(), len(a.Problems), a.Due.Local().Format(time.RFC1123))), nil, nil
@@ -145,30 +142,13 @@ func (t *tools) updateAssignment(ctx context.Context, _ *mcp.CallToolRequest, ar
 	if err != nil {
 		return nil, nil, err
 	}
-	edit := func(a *db.Assignment, figures map[string][]byte) error { return args.apply(a, figures, newFigures) }
-
 	d, err := db.Open(t.dbPath)
 	if err != nil {
 		return nil, nil, err
 	}
 	defer d.Close()
-	// Compile an edited copy first: UpdateAssignment locks the database while it
-	// applies the edit, and compiling takes a while.
-	edited, err := lookupAssignment(d, args.Assignment)
-	if err != nil {
-		return nil, nil, err
-	}
-	editedFigures, err := d.AssignmentFiles(args.Assignment)
-	if err != nil {
-		return nil, nil, err
-	}
-	if err := edit(edited, editedFigures); err != nil {
-		return nil, nil, err
-	}
-	if err := t.checkCompiles(ctx, edited, editedFigures); err != nil {
-		return nil, nil, err
-	}
-	if err := d.UpdateAssignment(args.Assignment, edit, t.now()); err != nil {
+	edit := func(a *db.Assignment, figures map[string][]byte) error { return args.apply(a, figures, newFigures) }
+	if err := web.UpdateAssignment(ctx, d, t.typst, args.Assignment, edit, t.now()); err != nil {
 		return nil, nil, err
 	}
 	return textResult("Updated " + args.Assignment + "."), nil, nil
@@ -183,7 +163,7 @@ func (args *updateAssignmentArgs) apply(a *db.Assignment, figures, newFigures ma
 	setIfGiven(&a.Code, args.Code)
 	setIfGiven(&a.GradingNotes, args.GradingNotes)
 	if args.Number != nil {
-		a.Num = parseNumber(*args.Number)
+		a.Num = db.ParseNum(*args.Number)
 	}
 
 	for _, id := range args.RemoveProblems {
@@ -231,18 +211,6 @@ func (args *updateAssignmentArgs) apply(a *db.Assignment, figures, newFigures ma
 
 func problemIndex(problems []db.Problem, id string) int {
 	return slices.IndexFunc(problems, func(p db.Problem) bool { return p.ID == id })
-}
-
-// parseNumber returns an assignment number as it's stored: an integer if it is
-// one, or nil if it's empty.
-func parseNumber(s string) any {
-	if s == "" {
-		return nil
-	}
-	if n, err := strconv.ParseInt(s, 10, 64); err == nil {
-		return n
-	}
-	return s
 }
 
 // figure is an image that statements use. Either SVG or Path is set.
