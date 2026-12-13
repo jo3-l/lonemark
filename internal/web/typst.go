@@ -82,26 +82,22 @@ func useHTMLHeader(src string) string {
 }
 
 // CheckTypstCompiles compiles a's statements and short texts as the site
-// renders them, each on its own so errors name the problem, then the whole template as a student
-// would start from it. It returns one message per failure.
+// renders them, each on its own so errors name the problem, then the whole
+// template as a student would start from it. It returns one message per failure.
 func CheckTypstCompiles(ctx context.Context, r *typsthtml.Renderer, a *db.Assignment) []string {
 	var errs []string
-	compile := func(id, what, markup string) {
-		src := htmlHeader + "\n\n" + markup + "\n"
-		if _, err := r.RenderHTML(ctx, typsthtml.Job{Source: src, Files: a.Files}); err != nil {
-			errs = append(errs, fmt.Sprintf("%s: problem %s%s does not compile:\n%s", a.Key(), id, what, indent(err.Error())))
+	check := func(what, source string) {
+		if _, err := r.RenderHTML(ctx, typsthtml.Job{Source: source, Files: a.Files}); err != nil {
+			errs = append(errs, fmt.Sprintf("%s: %s does not compile:\n%s", a.Key(), what, indent(err.Error())))
 		}
 	}
 	for _, p := range a.Problems {
-		compile(p.ID, "", p.Statement)
+		check("problem "+p.ID, htmlHeader+"\n\n"+p.Statement+"\n")
 		if p.ShortStatement != "" {
-			compile(p.ID, ": short", p.ShortStatement)
+			check("problem "+p.ID+": short", htmlHeader+"\n\n"+p.ShortStatement+"\n")
 		}
 	}
-	src := useHTMLHeader(answerfile.Template(a))
-	if _, err := r.RenderHTML(ctx, typsthtml.Job{Source: src, Files: a.Files}); err != nil {
-		errs = append(errs, fmt.Sprintf("%s: the generated template does not compile:\n%s", a.Key(), indent(err.Error())))
-	}
+	check("the generated template", useHTMLHeader(answerfile.Template(a)))
 	return errs
 }
 

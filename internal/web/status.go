@@ -9,9 +9,9 @@ import (
 type status int
 
 const (
-	open     status = iota // before the deadline
-	grading                // after the deadline, not yet returned
-	returned               // result visible
+	statusOpen     status = iota // before the deadline
+	statusGrading                // after the deadline, not yet returned
+	statusReturned               // result visible
 )
 
 // progress is where an assignment stands for the student.
@@ -29,42 +29,52 @@ type progress struct {
 
 // Scored reports whether the final score is known: returned, or missed
 // (nothing to grade).
-func (p progress) Scored() bool { return p.Status == returned || p.Missed }
+func (p progress) Scored() bool { return p.Status == statusReturned || p.Missed }
 
-// progress reads where an assignment stands.
-func (s *Server) progress(a *db.Assignment) progress {
+// result returns the student's result for a problem, or nil if results aren't
+// visible yet or the problem wasn't graded.
+func (p progress) result(problemID string) *db.ProblemResult {
+	if p.Grading == nil {
+		return nil
+	}
+	if st := p.Grading.Problem(problemID); st != nil {
+		return st.Result
+	}
+	return nil
+}
+
+// progress reads where an assignment stands at now.
+func (s *Server) progress(a *db.Assignment, now time.Time) (progress, error) {
 	latest, err := s.db.LatestSubmission(a.Key())
 	if err != nil {
-		s.log.Printf("%s: %v", a.Key(), err)
+		return progress{}, err
 	}
 	st, err := s.db.GradingState(a.Key())
 	if err != nil {
-		s.log.Printf("%s: %v", a.Key(), err)
+		return progress{}, err
 	}
-	return progressOf(a, latest, st, s.Now())
+	return progressOf(a, latest, st, now), nil
 }
 
 // progressOf is where a stands at now, given its latest submission (nil if
 // nothing was submitted) and grading state (nil if grading hasn't started).
 func progressOf(a *db.Assignment, latest *db.Submission, st *db.AssignmentGradingState, now time.Time) progress {
 	p := progress{Assignment: a, Submission: latest}
-	if st != nil && !now.Before(a.Due) {
-		p.Submission = st.GradedSubmission
-	}
 	p.Points, p.Bonus = a.TotalPoints()
 	if now.Before(a.Due) {
-		p.Status = open
+		p.Status = statusOpen
 		return p
 	}
 
-	p.Status = grading
-	p.Missed = p.Submission == nil
+	p.Status = statusGrading
 	if st != nil {
+		p.Submission = st.GradedSubmission
 		p.Stuck = st.NeedsAttention()
+		if st.ResultsVisibleAt(now) {
+			p.Status, p.Grading = statusReturned, st
+			p.Score = st.EarnedPoints()
+		}
 	}
-	if st != nil && st.ResultsVisibleAt(now) {
-		p.Status, p.Grading = returned, st
-		p.Score = st.EarnedPoints()
-	}
+	p.Missed = p.Submission == nil
 	return p
 }

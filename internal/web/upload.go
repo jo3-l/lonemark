@@ -38,7 +38,7 @@ func (s *Server) downloadTemplate(w http.ResponseWriter, r *http.Request) {
 	}
 	b, err := templateZip(name, a)
 	if err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
+		s.serverError(w, err)
 		return
 	}
 	w.Header().Set("content-type", "application/zip")

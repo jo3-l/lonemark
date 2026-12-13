@@ -33,21 +33,16 @@ func courseLabel(co *db.Course) string {
 // formatPoints prints 10 as "10" and 2.5 as "2.5".
 func formatPoints(x float64) string { return strconv.FormatFloat(x, 'f', -1, 64) }
 
-// pct formats a percentage rounded to the nearest whole number: 92, 72.
-func pct(score, points float64) string {
-	if points <= 0 {
-		return "0"
-	}
-	return fmt.Sprintf("%.0f", math.Round(100*score/points))
+// formatPercent prints 11.5 out of 12.5 as "92%".
+func formatPercent(score, points float64) string {
+	return fmt.Sprintf("%.0f%%", math.Round(100*score/points))
 }
 
-func fmtDue(t time.Time) string  { return t.Local().Format("Mon Jan 2, 15:04") }
-func fmtTime(t time.Time) string { return t.Local().Format("Jan 2, 15:04") }
+func formatDue(t time.Time) string  { return t.Local().Format("Mon Jan 2, 15:04") }
+func formatTime(t time.Time) string { return t.Local().Format("Jan 2, 15:04") }
 
 func timeLeft(d time.Duration) string {
 	switch {
-	case d <= 0:
-		return "closed"
 	case d < time.Hour:
 		return fmt.Sprintf("%d min left", int(d.Minutes())+1)
 	case d < 48*time.Hour:

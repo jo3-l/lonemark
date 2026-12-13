@@ -2,58 +2,114 @@ package web
 
 import (
 	"context"
-	"fmt"
 	"html/template"
 	"slices"
 	"sort"
-	"sync"
 
 	"github.com/jo3-l/lonemark/internal/db"
+	"github.com/jo3-l/lonemark/internal/typsthtml"
 )
 
 // renderProblems renders every problem card: statement (or its short version), the
-// submitted answer if there is one, and once returned, highlights and feedback.
+// submitted answer if there is one, and once grades are returned, highlights and
+// feedback.
 func (s *Server) renderProblems(ctx context.Context, p progress) []problemView {
-	a := p.Assignment
-	pvs := make([]problemView, len(a.Problems))
-	for i, pr := range a.Problems {
-		pvs[i] = problemView{ID: pr.ID, Anchor: anchorID(pr.ID), Points: formatPoints(pr.Points), Bonus: pr.Bonus}
-		if p.Missed {
-			pvs[i].Earned, pvs[i].Lost = "0", true
-		}
-	}
-	var wg sync.WaitGroup
-	wg.Go(func() { s.renderStatements(ctx, a, pvs) })
+	problems := p.Assignment.Problems
+	statements := s.renderStatements(ctx, p.Assignment)
+	answers := make([]answerView, len(problems))
 	if p.Submission != nil {
-		wg.Go(func() { s.renderSubmission(ctx, p, pvs) })
+		answers = s.renderSubmission(ctx, p)
 	}
-	wg.Wait()
-	return pvs
+
+	views := make([]problemView, len(problems))
+	for i, problem := range problems {
+		view := problemView{
+			ID:           problem.ID,
+			Anchor:       anchorID(problem.ID),
+			Points:       formatPoints(problem.Points),
+			Bonus:        problem.Bonus,
+			ScoreClass:   "tbd",
+			Statement:    template.HTML(statements[i].HTML),
+			StatementErr: statements[i].Err,
+			Answer:       answers[i],
+		}
+		if p.Missed {
+			view.Earned, view.ScoreClass = "0", scoreClass(0, problem)
+		} else if result := p.result(problem.ID); result != nil {
+			view.Earned, view.ScoreClass = formatPoints(result.EarnedPoints), scoreClass(result.EarnedPoints, problem)
+		}
+		views[i] = view
+	}
+	return views
 }
 
-func (s *Server) renderStatements(ctx context.Context, a *db.Assignment, pvs []problemView) {
+// scoreClass is the style of the score box for a problem whose score is known.
+func scoreClass(earned float64, problem db.Problem) string {
+	switch {
+	case earned == 0 && problem.Bonus:
+		return ""
+	case earned == 0:
+		return "zero"
+	case earned < problem.Points:
+		return "part"
+	default:
+		return "full"
+	}
+}
+
+func (s *Server) renderStatements(ctx context.Context, a *db.Assignment) []typsthtml.RenderedPart {
 	var parts []string
 	for _, p := range a.Problems {
 		parts = append(parts, p.SiteStatement())
 	}
-	for i, out := range s.typst.RenderHTMLParts(ctx, htmlHeader, parts, a.Files) {
-		pvs[i].Statement, pvs[i].StatementErr = template.HTML(out.HTML), out.Err
+	return s.typst.RenderHTMLParts(ctx, htmlHeader, parts, a.Files)
+}
+
+// renderSubmission renders the submitted answer to each problem, with
+// highlights and feedback once grades are returned.
+func (s *Server) renderSubmission(ctx context.Context, p progress) []answerView {
+	a := p.Assignment
+	views := make([]answerView, len(a.Problems))
+	content, err := s.db.SubmissionContent(p.Submission.ID)
+	if err != nil {
+		for i := range views {
+			views[i].Err = "Could not read the submission: " + err.Error()
+		}
+		return views
 	}
+
+	var jobs []answerJob
+	for i, problem := range a.Problems {
+		if source := content.Answers.ByProblem[problem.ID]; source != "" {
+			jobs = append(jobs, newAnswerJob(i, source, p.result(problem.ID)))
+		}
+	}
+	rendered := s.renderAnswers(ctx, useHTMLHeader(content.Answers.Preamble), mergeFiles(a.Files, content.Files), jobs)
+	for k, job := range jobs {
+		view := answerView{Source: job.source, HTML: template.HTML(rendered[k].html)}
+		if rendered[k].err != nil {
+			view.Err = rendered[k].err.Error()
+		}
+		if job.result != nil {
+			view.Feedback = s.renderFeedback(ctx, job, rendered[k].highlighted)
+		}
+		views[job.problemIndex] = view
+	}
+	return views
 }
 
 // answerJob is one non-empty answer to render.
 type answerJob struct {
-	problem      int // index into the assignment's problems
-	answer       string
-	result       *db.ProblemResult // nil until returned
-	annotations  []annotation      // comments that can be anchored, numbered 1..k in order
-	annotationOf map[int]int       // comment index -> annotation number
-	anchored     []int             // annotation numbers that made it into the rendered answer
+	problemIndex int // into the assignment's problems
+	source       string
+	result       *db.ProblemResult // nil until grades are returned
+
+	annotations       []annotation // for the comments whose quotes can be highlighted, numbered from 1
+	annotationNumbers []int        // for each comment, the number of its annotation, or 0 if it has none
 }
 
-// newAnswerJob numbers the comments whose quotes can be highlighted.
-func newAnswerJob(problem int, answer string, result *db.ProblemResult) *answerJob {
-	job := &answerJob{problem: problem, answer: answer, result: result, annotationOf: map[int]int{}}
+func newAnswerJob(problemIndex int, source string, result *db.ProblemResult) answerJob {
+	job := answerJob{problemIndex: problemIndex, source: source, result: result}
 	if result == nil {
 		return job
 	}
@@ -61,119 +117,77 @@ func newAnswerJob(problem int, answer string, result *db.ProblemResult) *answerJ
 	for i, c := range result.FeedbackComments {
 		candidates = append(candidates, annotation{N: i, Quote: c.Quote})
 	}
-	_, anchorable := applyAnnotations(answer, candidates)
-	for k, i := range anchorable {
-		job.annotationOf[i] = k + 1
-		job.annotations = append(job.annotations, annotation{N: k + 1, Quote: result.FeedbackComments[i].Quote})
+	_, highlightable := applyAnnotations(source, candidates)
+	job.annotationNumbers = make([]int, len(candidates))
+	for k, i := range highlightable {
+		job.annotations = append(job.annotations, annotation{N: k + 1, Quote: candidates[i].Quote})
+		job.annotationNumbers[i] = k + 1
 	}
 	return job
 }
 
-// renderSubmission fills in the answers, highlights and feedback.
-func (s *Server) renderSubmission(ctx context.Context, p progress, pvs []problemView) {
-	a := p.Assignment
-	up, err := s.db.SubmissionContent(p.Submission.ID)
-	if err != nil {
-		for i := range pvs {
-			pvs[i].Answered, pvs[i].AnswerErr = true, "Could not read the submission: "+err.Error()
-		}
-		return
-	}
-
-	var jobs []*answerJob
-	for i, prob := range a.Problems {
-		ans := up.Answers.ByProblem[prob.ID]
-		pvs[i].Answered, pvs[i].AnswerSrc = ans != "", ans
-		var result *db.ProblemResult
-		if p.Grading != nil {
-			if ps := p.Grading.Problem(prob.ID); ps != nil && ps.Result != nil {
-				result = ps.Result
-				pvs[i].Earned, pvs[i].Lost = formatPoints(result.EarnedPoints), result.EarnedPoints < prob.Points
-			}
-		}
-		if ans != "" {
-			jobs = append(jobs, newAnswerJob(i, ans, result))
-		}
-	}
-	s.renderAnswers(ctx, useHTMLHeader(up.Answers.Preamble), mergeFiles(a.Files, up.Files), jobs, pvs)
-	if p.Grading != nil {
-		s.renderFeedback(ctx, jobs, pvs)
-	}
+// renderedAnswer is the rendering of an answerJob.
+type renderedAnswer struct {
+	html        string
+	highlighted []int // numbers of the annotations in html
+	err         error
 }
 
 // renderAnswers renders the answers (with highlights) together; an answer
 // that fails is rendered alone, dropping highlights until it compiles.
-func (s *Server) renderAnswers(ctx context.Context, preamble string, files map[string][]byte, jobs []*answerJob, pvs []problemView) {
+func (s *Server) renderAnswers(ctx context.Context, preamble string, files map[string][]byte, jobs []answerJob) []renderedAnswer {
+	rendered := make([]renderedAnswer, len(jobs))
 	sources := make([]string, len(jobs))
 	for k, job := range jobs {
-		sources[k], job.anchored = applyAnnotations(job.answer, job.annotations)
+		sources[k], rendered[k].highlighted = applyAnnotations(job.source, job.annotations)
 	}
-	outs := s.typst.RenderHTMLParts(ctx, preamble, sources, files)
-	var wg sync.WaitGroup
+	parts := s.typst.RenderHTMLParts(ctx, preamble, sources, files)
 	for k, job := range jobs {
-		pv := &pvs[job.problem]
-		if outs[k].Err == "" {
-			pv.Answer = template.HTML(outs[k].HTML)
+		if parts[k].Err == "" {
+			rendered[k].html = parts[k].HTML
 			continue
 		}
-		wg.Go(func() {
-			html, anchored, err := renderAnnotated(ctx, s.typst, preamble, job.answer, job.annotations, files)
-			if err != nil {
-				pv.AnswerErr = err.Error()
-			}
-			pv.Answer, job.anchored = template.HTML(html), anchored
-		})
+		html, highlighted, err := renderAnnotated(ctx, s.typst, preamble, job.source, job.annotations, files)
+		rendered[k] = renderedAnswer{html, highlighted, err}
 	}
-	wg.Wait()
+	return rendered
 }
 
-// renderFeedback renders the summaries and comments (Typst markup) and
-// fills in the feedback panels. Text that doesn't compile is shown plain.
-func (s *Server) renderFeedback(ctx context.Context, jobs []*answerJob, pvs []problemView) {
-	var texts []string
-	for _, job := range jobs {
-		if job.result == nil {
-			continue
-		}
-		texts = append(texts, job.result.FeedbackSummary)
-		for _, c := range job.result.FeedbackComments {
-			texts = append(texts, c.Comment)
-		}
+// renderFeedback renders the summary and comments (Typst markup) on a graded
+// answer, in which the annotations numbered in highlighted are visible. Text
+// that doesn't compile is shown plain.
+func (s *Server) renderFeedback(ctx context.Context, job answerJob, highlighted []int) *feedbackView {
+	texts := []string{job.result.FeedbackSummary}
+	for _, c := range job.result.FeedbackComments {
+		texts = append(texts, c.Comment)
 	}
-	outs := s.typst.RenderHTMLParts(ctx, htmlHeader, texts, nil)
-	next := 0
-	html := func() template.HTML {
-		out, text := outs[next], texts[next]
-		next++
-		if out.Err != "" {
-			return template.HTML("<p>" + template.HTMLEscapeString(text) + "</p>")
+	html := make([]template.HTML, len(texts))
+	for i, part := range s.typst.RenderHTMLParts(ctx, htmlHeader, texts, nil) {
+		html[i] = template.HTML(part.HTML)
+		if part.Err != "" {
+			html[i] = template.HTML("<p>" + template.HTMLEscapeString(texts[i]) + "</p>")
 		}
-		return template.HTML(out.HTML)
 	}
 
-	for _, job := range jobs {
-		if job.result == nil {
-			continue
+	summary, commentHTML := html[0], html[1:]
+	var comments []commentView
+	for i, c := range job.result.FeedbackComments {
+		view := commentView{HTML: commentHTML[i], Serious: c.Serious}
+		if c.Deduction > 0 {
+			view.Ded = formatPoints(c.Deduction)
 		}
-		pv := &pvs[job.problem]
-		pv.Feedback, pv.Summary = true, html()
-		for i, c := range job.result.FeedbackComments {
-			cv := commentView{HTML: html(), Serious: c.Serious, Num: "·"}
-			if c.Deduction > 0 {
-				cv.Ded = formatPoints(c.Deduction)
-			}
-			if n := job.annotationOf[i]; n > 0 && slices.Contains(job.anchored, n) {
-				cv.N, cv.Num = n, fmt.Sprint(n)
-			}
-			pv.Comments = append(pv.Comments, cv)
+		if n := job.annotationNumbers[i]; slices.Contains(highlighted, n) {
+			view.N = n
 		}
-		// Anchored comments in annotation order, then unanchored ones.
-		sort.SliceStable(pv.Comments, func(i, j int) bool {
-			ci, cj := pv.Comments[i], pv.Comments[j]
-			if (ci.N == 0) != (cj.N == 0) {
-				return ci.N != 0
-			}
-			return ci.N < cj.N
-		})
+		comments = append(comments, view)
 	}
+	// Anchored comments in annotation order, then unanchored ones.
+	sort.SliceStable(comments, func(i, j int) bool {
+		ci, cj := comments[i], comments[j]
+		if (ci.N == 0) != (cj.N == 0) {
+			return ci.N != 0
+		}
+		return ci.N < cj.N
+	})
+	return &feedbackView{Summary: summary, Comments: comments}
 }

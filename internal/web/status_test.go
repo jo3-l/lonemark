@@ -28,13 +28,13 @@ func TestProgressOf(t *testing.T) {
 		missed bool
 		score  float64
 	}{
-		{"open", first, nil, due.Add(-time.Minute), open, 1, false, 0},
-		{"reopened after grading started", second, graded, due.Add(-time.Minute), open, 2, false, 0},
-		{"closed, grading not started", second, nil, due.Add(90 * time.Minute), grading, 2, false, 0},
-		{"graded, not yet returned", second, graded, due.Add(90 * time.Minute), grading, 1, false, 0},
-		{"returned", second, graded, due.Add(3 * time.Hour), returned, 1, false, 3},
-		{"given up", second, stopped, due.Add(3 * time.Hour), grading, 1, false, 0},
-		{"missed", nil, nil, due.Add(90 * time.Minute), grading, 0, true, 0},
+		{"open", first, nil, due.Add(-time.Minute), statusOpen, 1, false, 0},
+		{"reopened after grading started", second, graded, due.Add(-time.Minute), statusOpen, 2, false, 0},
+		{"closed, grading not started", second, nil, due.Add(90 * time.Minute), statusGrading, 2, false, 0},
+		{"graded, not yet returned", second, graded, due.Add(90 * time.Minute), statusGrading, 1, false, 0},
+		{"returned", second, graded, due.Add(3 * time.Hour), statusReturned, 1, false, 3},
+		{"given up", second, stopped, due.Add(3 * time.Hour), statusGrading, 1, false, 0},
+		{"missed", nil, nil, due.Add(90 * time.Minute), statusGrading, 0, true, 0},
 	}
 	for _, tc := range tests {
 		p := progressOf(a, tc.latest, tc.st, tc.now)

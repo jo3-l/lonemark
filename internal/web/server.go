@@ -4,6 +4,7 @@ package web
 import (
 	"bytes"
 	"embed"
+	"fmt"
 	"html/template"
 	"log"
 	"net/http"
@@ -26,9 +27,7 @@ var templates = template.Must(template.New("").
 	Funcs(template.FuncMap{"join": strings.Join}).
 	ParseFS(templateFS, "templates/*.html"))
 
-// Server serves the pages. Handlers read what they need from the database
-// (content, submissions, results), derive their views with pure functions,
-// and render.
+// Server serves the pages.
 type Server struct {
 	db    *db.DB
 	typst *typsthtml.Renderer
@@ -66,29 +65,34 @@ type navItem struct{ ID, Label, Href string }
 
 type crumb struct{ Label, Href string }
 
-// begin loads the content and starts a page.
-func (s *Server) begin(title string) (page, *db.Content) {
-	c, err := s.db.Content()
+// newPage returns a page whose sidebar lists the courses in c. contentErr is the
+// error from loading c, if any.
+func (s *Server) newPage(title string, c *db.Content, contentErr error) page {
 	p := page{Title: title, Style: template.CSS(s.typst.MathCSS())}
-	if err != nil {
-		p.ContentErr = err.Error()
+	if contentErr != nil {
+		p.ContentErr = contentErr.Error()
 	}
 	for _, co := range c.Courses {
 		p.Nav = append(p.Nav, navItem{ID: co.ID, Label: co.Name, Href: courseHref(co)})
 	}
-	return p, c
+	return p
 }
 
 func (s *Server) render(w http.ResponseWriter, status int, name string, data any) {
 	var buf bytes.Buffer
 	if err := templates.ExecuteTemplate(&buf, name, data); err != nil {
-		s.log.Printf("template %s: %v", name, err)
-		http.Error(w, err.Error(), http.StatusInternalServerError)
+		s.serverError(w, fmt.Errorf("template %s: %w", name, err))
 		return
 	}
 	w.Header().Set("content-type", "text/html; charset=utf-8")
 	w.WriteHeader(status)
 	buf.WriteTo(w)
+}
+
+// serverError logs err and responds 500.
+func (s *Server) serverError(w http.ResponseWriter, err error) {
+	s.log.Print(err)
+	http.Error(w, err.Error(), http.StatusInternalServerError)
 }
 
 // lookupAssignment finds the assignment named in the URL, or responds 404.
