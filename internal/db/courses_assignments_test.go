@@ -28,7 +28,7 @@ func addTestAssignment(t *testing.T, d *DB) *Assignment {
 	return a
 }
 
-func TestContentRoundTrip(t *testing.T) {
+func TestCourseAndAssignmentRoundTrip(t *testing.T) {
 	d := openTest(t)
 	co := &Course{ID: "cs341", Name: "CS 341: Algorithms", Code: "CS 341", GraderPrompt: "Be fair."}
 	if err := d.SaveCourse(co); err != nil {
@@ -73,7 +73,7 @@ func TestContentRoundTrip(t *testing.T) {
 	}
 }
 
-func TestListContent(t *testing.T) {
+func TestListCoursesAndAssignments(t *testing.T) {
 	d := openTest(t)
 	courseIDs := func() []string {
 		t.Helper()
@@ -134,7 +134,7 @@ func TestListContent(t *testing.T) {
 
 // Saving a course or an assignment again replaces it, and keeps what belongs
 // to it.
-func TestReplaceContent(t *testing.T) {
+func TestReplaceCourseAndAssignment(t *testing.T) {
 	d := openTest(t)
 	a := addTestAssignment(t, d)
 	if err := d.SaveAssignment(a, map[string][]byte{"old.svg": []byte("old")}); err != nil {
@@ -173,7 +173,7 @@ func TestReplaceContent(t *testing.T) {
 }
 
 // Every mistake is reported, and nothing is stored.
-func TestInvalidContent(t *testing.T) {
+func TestInvalidCoursesAndAssignments(t *testing.T) {
 	d := openTest(t)
 	for _, tc := range []struct {
 		co   Course

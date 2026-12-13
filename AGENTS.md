@@ -4,7 +4,7 @@ A small local site for self-assigned, proof-based homework. Assignments are
 written in TOML and Typst, and stored in a SQLite database. The student downloads a Typst template, writes their
 answers, and uploads the `.typ` (along with any images it uses) before the
 deadline. After the deadline an LLM grades each problem, and after a delay (plus
-jitter) the annotated work comes back. See `AUTHORING.md` for the content format.
+jitter) the annotated work comes back. See `AUTHORING.md` for the assignment format.
 
 ## Develop
 
@@ -39,9 +39,9 @@ Only one server can use a folder at a time. Stop it before running `regrade` or
 internal/
   config/        lonemark.toml, read once at startup
   db/            lonemark's data store: the entity types (model.go) and a SQLite
-                 database of courses and assignments (content.go), submissions
-                 and their answers, grading states and results. Nothing else
-                 touches it.
+                 database of courses and assignments (courses_assignments.go),
+                 submissions and their answers, grading states and results.
+                 Nothing else touches it.
   answerfile/    the file students download, fill in and hand in: the
                  generated template, and cutting a filled-in copy back into
                  answers. No file I/O.

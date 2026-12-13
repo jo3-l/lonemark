@@ -25,7 +25,7 @@ const usage = `usage:
   lonemark regrade [-home dir] <course>/<assignment>        discard an assignment's grading, to redo it
   lonemark retry-grading [-home dir] <course>/<assignment>  retry the problems that grading gave up on
 
-The home folder has the settings, content and database. It defaults to
+The home folder has the settings and database. It defaults to
 ~/.lonemark, unless overridden by $LONEMARK_HOME or the -home flag. If both are
 set, the flag takes priority.
 `

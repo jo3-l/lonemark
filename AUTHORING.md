@@ -1,9 +1,9 @@
 # Authoring courses and assignments
 
-This is the format reference for people and agents writing lonemark content.
-Courses and assignments are written as files: TOML for structure, Typst for
-statements. lonemark stores them in its database, `lonemark.db`, and doesn't
-keep the files. There are no commands to add or edit content yet.
+This is the format reference for people and agents writing courses and
+assignments for lonemark. They are written as files: TOML for structure, Typst
+for statements. lonemark stores them in its database, `lonemark.db`, and
+doesn't keep the files. There are no commands to add or edit them yet.
 
 The database is in the home folder: `~/.lonemark/`, unless `$LONEMARK_HOME` or
 `-home` says otherwise. `lonemark check` compiles every assignment in it.
