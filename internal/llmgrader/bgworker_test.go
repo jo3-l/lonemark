@@ -8,7 +8,6 @@ import (
 	"io"
 	"log"
 	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -47,11 +46,10 @@ func problem(id string) db.Problem { return db.Problem{ID: id, Points: 5, Statem
 // is due at due, at which time the clock starts.
 type workerTest struct {
 	*Worker
-	t          *testing.T
-	cfg        *config.Config
-	llm        *fakeLLM
-	now        time.Time
-	failedRuns int // how many runs in a row have failed
+	t   *testing.T
+	cfg *config.Config
+	llm *fakeLLM
+	now time.Time
 }
 
 // newWorkerTest makes an assignment with the given problems.
@@ -84,20 +82,11 @@ func newAnsweredTest(t *testing.T, llm *fakeLLM) *workerTest {
 	return wt
 }
 
-// run grades what's due, as the worker's loop does, and returns when to run next.
-func (wt *workerTest) run() time.Time {
-	nextRun, failed := wt.GradeDueAssignments(context.Background(), wt.failedRuns)
-	if failed {
-		wt.failedRuns++
-	} else {
-		wt.failedRuns = 0
-	}
-	return nextRun
-}
+// run grades what's due, as the worker's loop does.
+func (wt *workerTest) run() { wt.GradeDueAssignments(context.Background()) }
 
 // restart replaces the worker, keeping only what's stored.
 func (wt *workerTest) restart(d *db.DB) {
-	wt.failedRuns = 0
 	wt.Worker = NewWorker(d, wt.cfg, log.New(io.Discard, "", 0), io.Discard)
 	wt.Now = func() time.Time { return wt.now }
 	wt.NewClient = func(config.GraderConfig) (Client, error) { return wt.llm, nil }
@@ -173,17 +162,16 @@ func TestGrade(t *testing.T) {
 	g.submit("#solution[]", due.Add(-time.Hour))
 	latest := g.submit("#solution[ My proof. ]", due.Add(-time.Minute))
 
-	// Before the deadline: nothing graded, next run at the deadline.
+	// Before the deadline: grading doesn't start.
 	g.now = due.Add(-time.Minute)
-	if next := g.run(); !next.Equal(due) {
-		t.Fatalf("next = %v, want %v", next, due)
+	g.run()
+	if st := g.state(); st != nil {
+		t.Fatalf("grading started early: %+v", st)
 	}
 
-	// The LLM fails: a partial result is kept and a retry scheduled.
+	// The LLM fails: a partial result is kept.
 	g.now = due.Add(time.Minute)
-	if next := g.run(); !next.Equal(g.now.Add(initialRetryDelay)) {
-		t.Fatalf("next = %v", next)
-	}
+	g.run()
 	st := g.state()
 	if st == nil || st.GradedSubmission == nil || st.GradedSubmission.ID != latest.ID || st.Complete() || st.Problem("1").Result != nil || st.Problem("2").Result == nil {
 		t.Fatalf("partial state wrong: %+v", st)
@@ -192,9 +180,7 @@ func TestGrade(t *testing.T) {
 
 	// The LLM recovers: the result completes with the same return time.
 	g.llm.fail = false
-	if next := g.run(); !next.IsZero() {
-		t.Fatalf("next = %v, want zero", next)
-	}
+	g.run()
 	st = g.state()
 	if !st.Complete() || !st.ScheduledReturnAt.Equal(returnAt) {
 		t.Fatalf("state: %+v", st)
@@ -225,19 +211,16 @@ func TestCallCap(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			wt := newAnsweredTest(t, tc.llm)
-			var next time.Time
 			for range 20 {
 				wt.restart(wt.db)
-				if next = wt.run(); !next.IsZero() {
-					wt.now = next
-				}
+				wt.run()
 			}
 			st := wt.state()
 			if wt.llm.calls != tc.calls || st.Problem("1").LLMCallCount != tc.calls {
 				t.Errorf("made %d calls and counted %d, want %d", wt.llm.calls, st.Problem("1").LLMCallCount, tc.calls)
 			}
-			if !next.IsZero() || !st.NeedsAttention() || st.Complete() {
-				t.Errorf("next = %v, state = %+v; want it to need attention", next, st)
+			if !st.NeedsAttention() || st.Complete() {
+				t.Errorf("state = %+v; want it to need attention", st)
 			}
 
 			// Resetting it resumes grading, with as many calls again.
@@ -254,25 +237,19 @@ func TestCallCap(t *testing.T) {
 	}
 }
 
-// Rejected requests cost nothing, so they're retried for as long as it
-// takes, less and less often.
+// Rejected requests cost nothing, so they're retried for as long as it takes.
 func TestRejectedCallsAreFree(t *testing.T) {
 	wt := newAnsweredTest(t, &fakeLLM{err: errRejected})
-	var waits []time.Duration
 	for range 6 {
-		next := wt.run()
-		waits = append(waits, next.Sub(wt.now)/time.Minute)
-		wt.now = next
+		wt.run()
 	}
-	if want := []time.Duration{10, 20, 40, 80, 120, 120}; !slices.Equal(waits, want) {
-		t.Errorf("waits = %d minutes, want %d", waits, want)
-	}
-	if ps := wt.state().Problem("1"); ps.LLMCallCount != 0 || ps.GaveUp {
-		t.Errorf("rejected calls were counted: %+v", ps)
+	if ps := wt.state().Problem("1"); wt.llm.calls != 6 || ps.LLMCallCount != 0 || ps.GaveUp {
+		t.Errorf("made %d calls, want 6 uncounted ones: %+v", wt.llm.calls, ps)
 	}
 	wt.llm.err = nil
-	if next := wt.run(); !next.IsZero() || !wt.state().Complete() {
-		t.Errorf("didn't recover: next = %v, state = %+v", next, wt.state())
+	wt.run()
+	if st := wt.state(); !st.Complete() {
+		t.Errorf("didn't recover: %+v", st)
 	}
 }
 
@@ -311,8 +288,9 @@ func TestGradeEditedAssignment(t *testing.T) {
 			return wt.llm.Complete(ctx, r)
 		}), nil
 	}
-	if next := wt.run(); !next.IsZero() || !wt.state().Complete() {
-		t.Fatalf("next = %v, state = %+v", next, wt.state())
+	wt.run()
+	if st := wt.state(); !st.Complete() {
+		t.Fatalf("state = %+v", st)
 	}
 	for _, want := range []string{"Prove it carefully.", "<answer>\n#solution[ My proof. ]\n</answer>"} {
 		if !strings.Contains(prompt, want) {
@@ -328,12 +306,14 @@ func TestProblemRemovedWhileGrading(t *testing.T) {
 	wt.run()
 	wt.llm.fail = false
 	wt.saveProblems(problem("9"))
-	if next := wt.run(); next.IsZero() || wt.state().Complete() || wt.llm.calls != 1 {
-		t.Errorf("removed: next = %v, %d calls, state %+v", next, wt.llm.calls, wt.state())
+	wt.run()
+	if st := wt.state(); st.Complete() || st.NeedsAttention() || wt.llm.calls != 1 {
+		t.Errorf("removed: %d calls, state %+v", wt.llm.calls, st)
 	}
 	wt.saveProblems(problem("1"))
-	if next := wt.run(); !next.IsZero() || !wt.state().Complete() {
-		t.Errorf("put back: next = %v, state %+v", next, wt.state())
+	wt.run()
+	if st := wt.state(); !st.Complete() {
+		t.Errorf("put back: state %+v", st)
 	}
 }
 
@@ -356,18 +336,33 @@ func TestResumeNothingSubmitted(t *testing.T) {
 		t.Fatal(err)
 	}
 	wt.run()
-	if st := wt.state(); !st.Complete() || wt.failedRuns != 0 {
-		t.Errorf("%d failed runs, state %+v", wt.failedRuns, st)
+	if st := wt.state(); !st.Complete() {
+		t.Errorf("state %+v", st)
 	}
 }
 
-// A run that can't read the grading state is retried.
-func TestDatabaseError(t *testing.T) {
+// An assignment edited while another is being graded is graded as edited.
+func TestEditedDuringRun(t *testing.T) {
 	wt := newAnsweredTest(t, &fakeLLM{})
-	wt.db.Close()
-	next := wt.run()
-	if want := due.Add(initialRetryDelay); wt.failedRuns != 1 || !next.Equal(want) {
-		t.Errorf("%d failed runs, next run at %v; want 1 and %v", wt.failedRuns, next, want)
+	second := &db.Assignment{ID: "a2", Course: &db.Course{ID: "c"}, Title: "B", Due: due, Problems: []db.Problem{problem("1")}}
+	if err := wt.db.SaveAssignment(second, nil); err != nil {
+		t.Fatal(err)
+	}
+	wt.NewClient = func(config.GraderConfig) (Client, error) {
+		return clientFunc(func(ctx context.Context, r Request) (Reply, error) {
+			second.Due = due.Add(time.Hour)
+			if err := wt.db.SaveAssignment(second, nil); err != nil {
+				t.Error(err)
+			}
+			return wt.llm.Complete(ctx, r)
+		}), nil
+	}
+	wt.run()
+	if st := wt.state(); !st.Complete() {
+		t.Errorf("the first assignment wasn't graded: %+v", st)
+	}
+	if st, err := wt.db.GradingState("c/a2"); st != nil || err != nil {
+		t.Errorf("grading the second started before its new deadline: %+v, %v", st, err)
 	}
 }
 
@@ -387,9 +382,7 @@ func TestCallLimitAfterInvalidReply(t *testing.T) {
 func TestNoProvider(t *testing.T) {
 	wt := newAnsweredTest(t, &fakeLLM{})
 	wt.NewClient = NewClient
-	if next := wt.run(); next.IsZero() {
-		t.Error("no retry is scheduled")
-	}
+	wt.run()
 	if st := wt.state(); st.Complete() || st.NeedsAttention() || st.Problem("1").LLMCallCount != 0 {
 		t.Errorf("state = %+v", st)
 	}

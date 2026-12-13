@@ -137,9 +137,7 @@ func TestEditedAfterSubmitting(t *testing.T) {
 	cfg := &config.Config{Grader: config.GraderConfig{Provider: "fake", DefaultPrompt: "Grade.", MaxCallsPerProblem: 3}}
 	g := llmgrader.NewWorker(site.db, cfg, site.log, io.Discard)
 	g.Now = site.Now
-	if next, _ := g.GradeDueAssignments(context.Background(), 0); !next.IsZero() {
-		t.Fatalf("grading didn't finish; next = %v", next)
-	}
+	g.GradeDueAssignments(context.Background())
 	site.expect("returned", append(has, "Fake grader", "3.5/4", "88%", `class="sb part"`), hasNot)
 }
 

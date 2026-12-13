@@ -193,8 +193,8 @@ Submissions, grading state and results are in `lonemark.db` too. To regrade an a
 pays for) every problem again. Changing `due` after the deadline has passed has
 no effect on an assignment that is already being graded.
 
-A failed grading is retried after 10 minutes, then less and less often, up to
-every 2 hours. Each problem gets at most `max_calls_per_problem` LLM calls in total
+Grading starts up to 10 minutes after the deadline, and a failed grading is retried
+every 10 minutes. Each problem gets at most `max_calls_per_problem` LLM calls in total
 (`problem_grading_state.llm_call_count`). Requests the provider rejects without
 running the model, such as rate limits and outages, are free and don't count.
 Every call is logged in `logs/llm.jsonl`, with its tokens, error and reply.

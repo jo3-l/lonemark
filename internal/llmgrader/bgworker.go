@@ -17,12 +17,8 @@ import (
 	"github.com/jo3-l/lonemark/internal/db"
 )
 
-// initialRetryDelay is how long to wait before retrying an incomplete grading.
-// The delay doubles with each failed run in a row, up to maxRetryDelay.
-const (
-	initialRetryDelay = 10 * time.Minute
-	maxRetryDelay     = 2 * time.Hour
-)
+// runInterval is how long the worker waits between runs.
+const runInterval = 10 * time.Minute
 
 // Worker grades assignments in the background, after their deadlines,
 // keeping its state and results in the database.
@@ -48,87 +44,58 @@ func NewWorker(d *db.DB, cfg *config.Config, logger *log.Logger, llmCallLog io.W
 	}
 }
 
-// Run grades due assignments until ctx is done.
+// Run grades due assignments until ctx is done on an interval.
 func (w *Worker) Run(ctx context.Context) {
-	const defaultWait = 24 * time.Hour
-
-	timer := time.NewTimer(0)
-	defer timer.Stop()
-	failedRuns := 0 // how many runs in a row have failed
 	for {
+		w.GradeDueAssignments(ctx)
 		select {
 		case <-ctx.Done():
 			return
-		case <-timer.C:
+		case <-time.After(runInterval):
 		}
-		nextRun, failed := w.GradeDueAssignments(ctx, failedRuns)
-		if failed {
-			failedRuns++
-		} else {
-			failedRuns = 0
-		}
-		wait := defaultWait
-		if !nextRun.IsZero() {
-			wait = max(nextRun.Sub(w.Now()), time.Second)
-			w.log.Printf("grader: next run at %s", nextRun.Local().Format(time.DateTime))
-		}
-		timer.Reset(wait)
 	}
 }
 
 // GradeDueAssignments grades every assignment that is past due and not
-// completely graded. Problems it gave up on are left alone until they are reset
-// with db.ForceResumeGrading.
-//
-// The return value nextRun indicates when to call GradeDueAssignments again, or
-// the zero time if no assignment is waiting to be graded. The return value
-// failed indicates whether grading an assignment failed in a way that retrying
-// may fix; in such case the delay until nextRun is computed dynamically based
-// on the number of previously failed runs.
-func (w *Worker) GradeDueAssignments(ctx context.Context, prevFailedRuns int) (nextRun time.Time, failed bool) {
+// completely graded. Errors are logged, and the next call tries again. Problems
+// it gave up on are left alone until they are reset with db.ForceResumeGrading.
+func (w *Worker) GradeDueAssignments(ctx context.Context) {
 	assignments, err := w.db.AllAssignments()
 	if err != nil {
 		w.log.Printf("grader: %v (will retry)", err)
-		return w.Now().Add(retryDelay(prevFailedRuns)), true
-	}
-	updateNextRun := func(t time.Time) {
-		if nextRun.IsZero() || t.Before(nextRun) {
-			nextRun = t
-		}
+		return
 	}
 	for _, assignment := range assignments {
-		state, err := w.db.GradingState(assignment.Key())
-		switch {
-		case err != nil:
-			w.log.Printf("grader: %v (will retry)", err)
-			failed = true
-		case state != nil && len(problemsToGrade(state)) == 0:
-			// nothing to do
-		case w.Now().Before(assignment.Due):
-			updateNextRun(assignment.Due)
-		default:
-			err = w.startOrResumeGrading(ctx, assignment, state)
-			if err != nil {
-				w.log.Printf("grader: %s: %v (will retry)", assignment.Key(), err)
-				failed = true
-			}
-		}
 		if ctx.Err() != nil {
-			return time.Time{}, failed
+			return
+		}
+		err := w.gradeIfDue(ctx, assignment.Key())
+		if err != nil {
+			w.log.Printf("grader: %s: %v (will retry)", assignment.Key(), err)
 		}
 	}
-	if failed {
-		updateNextRun(w.Now().Add(retryDelay(prevFailedRuns)))
-	}
-	return nextRun, failed
 }
 
-func retryDelay(prevFailedRuns int) time.Duration {
-	delay := initialRetryDelay
-	for range prevFailedRuns {
-		delay = min(2*delay, maxRetryDelay)
+// gradeIfDue grades an assignment if it is past due and not completely graded.
+// It returns an error if retrying may help.
+func (w *Worker) gradeIfDue(ctx context.Context, assignmentKey string) error {
+	// Read the assignment now rather than when the run started: it may have been
+	// edited or deleted while others were being graded.
+	assignment, err := w.db.Assignment(assignmentKey)
+	if err != nil {
+		return err
 	}
-	return delay
+	if assignment == nil || w.Now().Before(assignment.Due) {
+		return nil
+	}
+	state, err := w.db.GradingState(assignmentKey)
+	if err != nil {
+		return err
+	}
+	if state != nil && len(problemsToGrade(state)) == 0 {
+		return nil
+	}
+	return w.startOrResumeGrading(ctx, assignment, state)
 }
 
 // problemsToGrade returns the problems that are neither graded nor given up.
