@@ -69,18 +69,14 @@ func (a *Assignment) TotalPoints() (points, bonus float64) {
 
 // Content represents course and assignment data.
 type Content struct {
-	GraderPrompt string    // the global grader.md
-	Courses      []*Course // sorted by ID with the ad-hoc pseudo-course last, if it has assignments
+	Courses []*Course // sorted by ID with the ad-hoc pseudo-course last, if it has assignments
 
 	byKey    map[string]*Assignment
 	byCourse map[string]*Course
 }
 
-func NewContent(graderPrompt string, courses []*Course) *Content {
-	c := &Content{
-		GraderPrompt: graderPrompt, Courses: courses,
-		byKey: map[string]*Assignment{}, byCourse: map[string]*Course{},
-	}
+func NewContent(courses []*Course) *Content {
+	c := &Content{Courses: courses, byKey: map[string]*Assignment{}, byCourse: map[string]*Course{}}
 	for _, co := range courses {
 		c.byCourse[co.ID] = co
 		for _, a := range co.Assignments {

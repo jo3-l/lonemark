@@ -90,7 +90,7 @@ type GraderConfig struct {
 	BaseURL            string `toml:"base_url"`
 	APIKey             string `toml:"api_key"`
 	MaxTokensPerCall   int    `toml:"max_tokens_per_call"`   // including thinking; at least 1
-	MaxCallsPerProblem int    `toml:"max_calls_per_problem"` // per problem, over all retries; at least 1
+	MaxCallsPerProblem int    `toml:"max_calls_per_problem"` // over all retries; at least 1
 	Effort             string `toml:"effort"`                // anthropic: output_config.effort; openai: reasoning_effort
 }
 

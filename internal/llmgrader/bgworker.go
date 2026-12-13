@@ -17,11 +17,11 @@ import (
 	"github.com/jo3-l/lonemark/internal/db"
 )
 
-// retryAfter is how long to wait before retrying an incomplete grading. It
-// doubles with each failed run in a row, up to maxRetryAfter.
+// initialRetryDelay is how long to wait before retrying an incomplete grading.
+// The delay doubles with each failed run in a row, up to maxRetryDelay.
 const (
-	retryAfter    = 10 * time.Minute
-	maxRetryAfter = 2 * time.Hour
+	initialRetryDelay = 10 * time.Minute
+	maxRetryDelay     = 2 * time.Hour
 )
 
 // Worker grades assignments in the background, after their deadlines,
@@ -98,9 +98,6 @@ func (w *Worker) Run(ctx context.Context) {
 // on the number of previously failed runs.
 func (w *Worker) GradeDueAssignments(ctx context.Context, prevFailedRuns int) (nextRun time.Time, failed bool) {
 	c, _ := w.db.Content()
-	if c == nil {
-		return time.Time{}, false
-	}
 	updateNextRun := func(t time.Time) {
 		if nextRun.IsZero() || t.Before(nextRun) {
 			nextRun = t
@@ -134,9 +131,9 @@ func (w *Worker) GradeDueAssignments(ctx context.Context, prevFailedRuns int) (n
 }
 
 func retryDelay(prevFailedRuns int) time.Duration {
-	delay := retryAfter
+	delay := initialRetryDelay
 	for range prevFailedRuns {
-		delay = min(2*delay, maxRetryAfter)
+		delay = min(2*delay, maxRetryDelay)
 	}
 	return delay
 }
@@ -249,22 +246,17 @@ func (w *Worker) gradeAnswers(ctx context.Context, assignment *db.Assignment, su
 	if err != nil {
 		return err
 	}
-	var firstErr error // try to grade all answers instead of short-circutiing
+	var errs []error // keep going after an error, to grade all the answers
 	for _, problem := range problems {
 		if ctx.Err() != nil {
-			if firstErr == nil {
-				firstErr = ctx.Err()
-			}
+			errs = append(errs, ctx.Err())
 			break
 		}
 
 		req := buildRequest(assignment, problem, submission.Source, submission.Answers.ByProblem[problem.ID])
-		err := w.gradeAnswer(ctx, client, assignment.Key(), problem, req)
-		if firstErr == nil {
-			firstErr = err
-		}
+		errs = append(errs, w.gradeAnswer(ctx, client, assignment.Key(), problem, req))
 	}
-	return firstErr
+	return errors.Join(errs...)
 }
 
 // gradeAnswer grades the answer to one problem by sending req to the LLM, and

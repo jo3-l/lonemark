@@ -56,7 +56,7 @@ func serve(home, addr string, logger *log.Logger) error {
 		return err
 	}
 	defer d.Close()
-	err = checkContent(d, home, logger)
+	err = checkContent(d, logger)
 	if err != nil {
 		return err
 	}
@@ -139,13 +139,9 @@ func logCreated(logger *log.Logger, paths ...string) {
 	}
 }
 
-// checkContent loads the content and logs what's wrong with it. It returns an
-// error only if there's nothing to serve.
-func checkContent(d *db.DB, home string, logger *log.Logger) error {
+// checkContent loads the content and logs what's wrong with it.
+func checkContent(d *db.DB, logger *log.Logger) error {
 	c, err := d.Content()
-	if c == nil {
-		return fmt.Errorf("could not load %s: %w", filepath.Join(home, "content"), err)
-	}
 	if err != nil {
 		logger.Printf("content: %v", err)
 	}

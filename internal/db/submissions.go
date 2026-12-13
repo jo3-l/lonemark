@@ -18,11 +18,12 @@ func (d *DB) LatestSubmission(assignmentKey string) (*Submission, error) {
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
-	if err == nil {
-		s.SubmittedAt, err = parseTime(at)
-	}
 	if err != nil {
 		return nil, fmt.Errorf("finding the latest submission to %s: %w", assignmentKey, err)
+	}
+	s.SubmittedAt, err = parseTime(at)
+	if err != nil {
+		return nil, fmt.Errorf("parsing the time of submission %d: %w", s.ID, err)
 	}
 	return &s, nil
 }
@@ -34,14 +35,16 @@ func (d *DB) SubmissionContent(submissionID int64) (*SubmissionContent, error) {
 	var answers []byte
 	err := d.conn.QueryRow(`SELECT submission_source, submission_preamble, submission_answers
 		FROM submissions WHERE id = ?`, submissionID).Scan(&content.Source, &content.Answers.Preamble, &answers)
-	if err == nil {
-		err = json.Unmarshal(answers, &content.Answers.ByProblem)
-	}
-	if err == nil {
-		content.Files, err = d.submissionFiles(submissionID)
-	}
 	if err != nil {
 		return nil, fmt.Errorf("reading submission %d: %w", submissionID, err)
+	}
+	err = json.Unmarshal(answers, &content.Answers.ByProblem)
+	if err != nil {
+		return nil, fmt.Errorf("parsing the answers of submission %d: %w", submissionID, err)
+	}
+	content.Files, err = d.submissionFiles(submissionID)
+	if err != nil {
+		return nil, fmt.Errorf("reading the files of submission %d: %w", submissionID, err)
 	}
 	return content, nil
 }

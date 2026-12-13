@@ -32,9 +32,6 @@ func check(home string) error {
 		return err
 	}
 	c, err := db.LoadContent(filepath.Join(home, "content"))
-	if c == nil {
-		return err
-	}
 	var errs errorList
 	errs.add(err)
 	if _, err := llmgrader.NewClient(cfg.Grader); err != nil {

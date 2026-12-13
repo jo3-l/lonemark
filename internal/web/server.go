@@ -73,10 +73,8 @@ func (s *Server) begin(title string) (page, *db.Content) {
 	if err != nil {
 		p.ContentErr = err.Error()
 	}
-	if c != nil {
-		for _, co := range c.Courses {
-			p.Nav = append(p.Nav, navItem{ID: co.ID, Label: co.Name, Href: courseHref(co)})
-		}
+	for _, co := range c.Courses {
+		p.Nav = append(p.Nav, navItem{ID: co.ID, Label: co.Name, Href: courseHref(co)})
 	}
 	return p, c
 }
@@ -95,10 +93,8 @@ func (s *Server) render(w http.ResponseWriter, status int, name string, data any
 
 // lookupAssignment finds the assignment named in the URL, or responds 404.
 func (s *Server) lookupAssignment(w http.ResponseWriter, r *http.Request) *db.Assignment {
-	var a *db.Assignment
-	if c, _ := s.db.Content(); c != nil {
-		a = c.Assignment(r.PathValue("course"), r.PathValue("id"))
-	}
+	c, _ := s.db.Content()
+	a := c.Assignment(r.PathValue("course"), r.PathValue("id"))
 	if a == nil {
 		http.NotFound(w, r)
 	}

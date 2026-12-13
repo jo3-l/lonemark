@@ -48,9 +48,9 @@ func CreateContentDir(dir, graderPrompt string) ([]string, error) {
 // locked, so it must not call the database.
 func (d *DB) OnContentChange(f func(err error)) { d.onContentChange = f }
 
-// Content returns the current content (nil if it never loaded) and the
-// errors of the latest load. The content directory is reloaded when its
-// files change; while it is invalid, the last good content is kept.
+// Content returns the current content and the errors of the latest load. The
+// content directory is reloaded when its files change; while it is invalid, the
+// last good content is kept.
 func (d *DB) Content() (*Content, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
@@ -89,16 +89,10 @@ func fingerprintDir(dir string) string {
 
 // LoadContent reads and validates the content directory. Invalid courses and
 // assignments are left out and reported in the returned error, which
-// unwraps to one error for each; the content is nil only if dir can't be
-// resolved.
+// unwraps to one error for each.
 func LoadContent(dir string) (*Content, error) {
-	dir, err := filepath.Abs(dir)
-	if err != nil {
-		return nil, err
-	}
 	l := &contentLoader{dir: dir}
-	prompt := l.loadGraderPrompt()
-	c := NewContent(prompt, l.loadCourses(prompt))
+	c := NewContent(l.loadCourses(l.loadGraderPrompt()))
 	return c, errors.Join(l.errs...)
 }
 
@@ -136,7 +130,7 @@ func (l *contentLoader) loadCourses(defaultGraderPrompt string) []*Course {
 	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
 
 	adhoc := &Course{ID: AdhocID, Name: "Ad hoc", GraderPrompt: defaultGraderPrompt}
-	l.loadAssignments(adhoc, filepath.Join(l.dir, "adhoc"))
+	adhoc.Assignments = l.loadAssignments(adhoc, filepath.Join(l.dir, "adhoc"))
 	if len(adhoc.Assignments) > 0 {
 		out = append(out, adhoc)
 	}
@@ -169,11 +163,13 @@ func (l *contentLoader) loadCourse(id, defaultGraderPrompt string) *Course {
 	if b, err := os.ReadFile(filepath.Join(dir, "grader.md")); err == nil {
 		co.GraderPrompt = string(b)
 	}
-	l.loadAssignments(co, dir)
+	co.Assignments = l.loadAssignments(co, dir)
 	return co
 }
 
-func (l *contentLoader) loadAssignments(co *Course, dir string) {
+// loadAssignments returns the valid assignments of course co, which are in dir.
+func (l *contentLoader) loadAssignments(co *Course, dir string) []*Assignment {
+	var out []*Assignment
 	entries, _ := os.ReadDir(dir)
 	for _, e := range entries {
 		adir := filepath.Join(dir, e.Name())
@@ -181,16 +177,17 @@ func (l *contentLoader) loadAssignments(co *Course, dir string) {
 			continue
 		}
 		if a := l.loadAssignment(co, adir); a != nil {
-			co.Assignments = append(co.Assignments, a)
+			out = append(out, a)
 		}
 	}
-	sort.Slice(co.Assignments, func(i, j int) bool {
-		ai, aj := co.Assignments[i], co.Assignments[j]
+	sort.Slice(out, func(i, j int) bool {
+		ai, aj := out[i], out[j]
 		if !ai.Due.Equal(aj.Due) {
 			return ai.Due.Before(aj.Due)
 		}
 		return ai.ID < aj.ID
 	})
+	return out
 }
 
 // loadAssignment returns nil (and adds errors) if the assignment is invalid.

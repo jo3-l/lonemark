@@ -39,14 +39,13 @@ func Open(contentDir, path string) (*DB, error) {
 		return nil, err
 	}
 	have, err := schemaVersion(conn)
-	if err == nil && have != len(migrations) {
-		err = &VersionError{path, have, len(migrations)}
-	} else if err != nil {
-		err = fmt.Errorf("%s: %w", path, err)
-	}
 	if err != nil {
 		conn.Close()
-		return nil, err
+		return nil, fmt.Errorf("%s: %w", path, err)
+	}
+	if have != len(migrations) {
+		conn.Close()
+		return nil, &VersionError{path, have, len(migrations)}
 	}
 	return &DB{contentDir: contentDir, conn: conn}, nil
 }

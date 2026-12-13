@@ -199,7 +199,7 @@ bonus = true
 
 	// The LLM fails: a partial result is kept and a retry scheduled.
 	g.now = due.Add(time.Minute)
-	if next := g.run(); !next.Equal(g.now.Add(retryAfter)) {
+	if next := g.run(); !next.Equal(g.now.Add(initialRetryDelay)) {
 		t.Fatalf("next = %v", next)
 	}
 	st := g.state()
@@ -387,7 +387,7 @@ func TestDatabaseError(t *testing.T) {
 	wt := newAnsweredTest(t, &fakeLLM{})
 	wt.db.Close()
 	next := wt.run()
-	if want := due.Add(retryAfter); wt.failedRuns != 1 || !next.Equal(want) {
+	if want := due.Add(initialRetryDelay); wt.failedRuns != 1 || !next.Equal(want) {
 		t.Errorf("%d failed runs, next run at %v; want 1 and %v", wt.failedRuns, next, want)
 	}
 }

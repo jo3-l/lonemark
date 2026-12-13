@@ -149,7 +149,7 @@ func parseFeedback(text string) (*Feedback, error) {
 		if strings.TrimSpace(c.Comment) == "" {
 			return nil, fmt.Errorf("comment %d is empty", i+1)
 		}
-		if c.Deduction < 0 || math.IsNaN(c.Deduction) {
+		if c.Deduction < 0 {
 			return nil, fmt.Errorf("comment %d: deduction must be >= 0", i+1)
 		}
 	}
@@ -157,8 +157,8 @@ func parseFeedback(text string) (*Feedback, error) {
 }
 
 // ToResult returns the outcome for a problem worth maxPoints: deductions are
-// rounded to half points, and the score is maxPoints minus deductions, clamped
-// to [0, maxPoints].
+// rounded to half points, and the score is maxPoints minus the deductions, or 0
+// if they exceed it.
 func (fb *Feedback) ToResult(maxPoints float64) *db.ProblemResult {
 	comments := slices.Clone(fb.Comments)
 	var total float64
@@ -168,7 +168,7 @@ func (fb *Feedback) ToResult(maxPoints float64) *db.ProblemResult {
 		total += c.Deduction
 	}
 	return &db.ProblemResult{
-		EarnedPoints:     math.Max(0, math.Min(maxPoints, maxPoints-total)),
+		EarnedPoints:     max(0, maxPoints-total),
 		FeedbackSummary:  fb.Summary,
 		FeedbackComments: comments,
 	}

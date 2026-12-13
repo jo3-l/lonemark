@@ -34,7 +34,7 @@ func (w *Worker) logCall(assignmentKey, problemID string, call int, reply Reply,
 		_, err = w.llmCallLog.Write(append(b, '\n'))
 	}
 	if err != nil {
-		// Failing to isn't worth stopping grading for.
+		// Keep grading even if the log can't be written.
 		w.log.Printf("grader: %s: could not log an LLM call: %v", assignmentKey, err)
 	}
 }

@@ -19,10 +19,7 @@ type courseRow struct {
 
 func (s *Server) course(w http.ResponseWriter, r *http.Request) {
 	p, c := s.begin("")
-	var co *db.Course
-	if c != nil {
-		co = c.Course(r.PathValue("course"))
-	}
+	co := c.Course(r.PathValue("course"))
 	if co == nil {
 		http.NotFound(w, r)
 		return

@@ -11,9 +11,6 @@ import (
 // It returns (nil, nil) if grading hasn't started.
 func (d *DB) GradingState(assignmentKey string) (*AssignmentGradingState, error) {
 	st, err := d.gradingState(assignmentKey)
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil, nil
-	}
 	if err != nil {
 		return nil, fmt.Errorf("reading the grading state of %s: %w", assignmentKey, err)
 	}
@@ -21,6 +18,7 @@ func (d *DB) GradingState(assignmentKey string) (*AssignmentGradingState, error)
 }
 
 func (d *DB) gradingState(assignmentKey string) (*AssignmentGradingState, error) {
+	// Use a single query: grading may save results between separate ones.
 	rows, err := d.conn.Query(`
 		SELECT s.id, s.submitted_at, a.grading_started_at, a.scheduled_return_at,
 			p.problem_id, p.llm_call_count, p.last_grading_error, p.gave_up,
@@ -76,9 +74,6 @@ func (d *DB) gradingState(assignmentKey string) (*AssignmentGradingState, error)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
-	}
-	if st == nil {
-		return nil, sql.ErrNoRows
 	}
 	return st, nil
 }
@@ -182,14 +177,15 @@ func (d *DB) ForceResumeGrading(assignmentKey string) (int, error) {
 // updateProblem runs an update of a problem's grading state, which must exist.
 func (d *DB) updateProblem(assignmentKey, problemID, query string, args ...any) error {
 	res, err := d.conn.Exec(query, args...)
-	if err == nil {
-		var n int64
-		if n, err = res.RowsAffected(); err == nil && n == 0 {
-			err = errors.New("its grading hasn't started")
-		}
-	}
 	if err != nil {
 		return fmt.Errorf("saving the grading state of %s, problem %s: %w", assignmentKey, problemID, err)
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if n == 0 {
+		return fmt.Errorf("grading of %s, problem %s, hasn't started", assignmentKey, problemID)
 	}
 	return nil
 }
@@ -221,10 +217,10 @@ func (d *DB) SaveProblemResult(assignmentKey, problemID string, result *ProblemR
 // results, so that the assignment is graded again. It returns false if grading
 // hadn't started.
 func (d *DB) DeleteGradingState(assignmentKey string) (bool, error) {
-	st, err := d.GradingState(assignmentKey)
-	if st == nil || err != nil {
-		return false, err
+	res, err := d.conn.Exec(`DELETE FROM assignment_grading_state WHERE assignment_id = ?`, assignmentKey)
+	if err != nil {
+		return false, fmt.Errorf("deleting the grading state of %s: %w", assignmentKey, err)
 	}
-	_, err = d.conn.Exec(`DELETE FROM assignment_grading_state WHERE assignment_id = ?`, assignmentKey)
-	return err == nil, err
+	n, err := res.RowsAffected()
+	return n > 0, err
 }
