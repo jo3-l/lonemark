@@ -7,7 +7,7 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/jo3-l/lonemark/internal/typsthtml"
+	"github.com/jo3-l/lonemark/internal/typst"
 )
 
 // annotation ties a grader comment to the passage of the answer it's about:
@@ -85,9 +85,9 @@ func rawSpans(src string) [][2]int {
 // doesn't compile (a quote that cuts through markup, say), annotations are
 // added back one at a time, keeping those that compile. It returns the HTML
 // and the numbers of the annotations that ended up in it.
-func renderAnnotated(ctx context.Context, r *typsthtml.Renderer, preamble, answer string, annotations []annotation, files map[string][]byte) (string, []int, error) {
+func renderAnnotated(ctx context.Context, r *typst.Renderer, preamble, answer string, annotations []annotation, files map[string][]byte) (string, []int, error) {
 	compile := func(src string) (string, error) {
-		return r.RenderHTML(ctx, typsthtml.Job{Source: preamble + "\n\n" + src + "\n", Files: files})
+		return r.RenderHTML(ctx, typst.Job{Source: preamble + "\n\n" + src + "\n", Files: files})
 	}
 	annotated, applied := applyAnnotations(answer, annotations)
 	if html, err := compile(annotated); err == nil {

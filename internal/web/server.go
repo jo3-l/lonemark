@@ -13,7 +13,7 @@ import (
 	"time"
 
 	"github.com/jo3-l/lonemark/internal/db"
-	"github.com/jo3-l/lonemark/internal/typsthtml"
+	"github.com/jo3-l/lonemark/internal/typst"
 )
 
 //go:embed templates/*.html
@@ -31,14 +31,14 @@ var templates = template.Must(template.New("").
 // Server serves the pages.
 type Server struct {
 	db    *db.DB
-	typst *typsthtml.Renderer
+	typst *typst.Renderer
 	log   *log.Logger
 
 	Now func() time.Time // overridable for tests
 }
 
-func NewServer(db *db.DB, typst *typsthtml.Renderer, logger *log.Logger) *Server {
-	return &Server{db: db, typst: typst, log: logger, Now: time.Now}
+func NewServer(db *db.DB, renderer *typst.Renderer, logger *log.Logger) *Server {
+	return &Server{db: db, typst: renderer, log: logger, Now: time.Now}
 }
 
 func (s *Server) Handler() http.Handler {

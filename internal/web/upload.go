@@ -16,7 +16,7 @@ import (
 
 	"github.com/jo3-l/lonemark/internal/answerfile"
 	"github.com/jo3-l/lonemark/internal/db"
-	"github.com/jo3-l/lonemark/internal/typsthtml"
+	"github.com/jo3-l/lonemark/internal/typst"
 )
 
 // downloadTemplate serves the assignment's .typ, or a .zip of it and its
@@ -123,7 +123,7 @@ func (s *Server) checkUpload(r *http.Request, a *db.Assignment, figures map[stri
 		return nil, capitalize(err)
 	}
 	// The whole submission must compile (as HTML, like every render).
-	_, err = s.typst.RenderHTML(r.Context(), typsthtml.Job{
+	_, err = s.typst.RenderHTML(r.Context(), typst.Job{
 		Source: useHTMLHeader(up.Source),
 		Files:  mergeFiles(figures, up.Files),
 	})
@@ -151,8 +151,8 @@ func readUpload(headers []*multipart.FileHeader) (*db.SubmissionContent, error) 
 		name, ext := h.Filename, strings.ToLower(path.Ext(h.Filename))
 		_, duplicate := up.Files[name]
 		switch {
-		case ext != ".typ" && !typsthtml.IsImageName(name):
-			return nil, fmt.Errorf("only a .typ file and images (%s) can be uploaded, not %s", strings.Join(typsthtml.ImageExts, ", "), name)
+		case ext != ".typ" && !typst.IsImageName(name):
+			return nil, fmt.Errorf("only a .typ file and images (%s) can be uploaded, not %s", strings.Join(typst.ImageExts, ", "), name)
 		case ext == ".typ" && typ != "":
 			return nil, fmt.Errorf("upload only one .typ file, not both %s and %s", typ, name)
 		case ext == ".typ" && h.Size > maxSource:

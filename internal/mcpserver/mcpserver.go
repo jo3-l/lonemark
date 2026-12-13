@@ -9,7 +9,7 @@ import (
 	"time"
 
 	"github.com/jo3-l/lonemark/internal/db"
-	"github.com/jo3-l/lonemark/internal/typsthtml"
+	"github.com/jo3-l/lonemark/internal/typst"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -24,14 +24,14 @@ const instructions = `lonemark is a local site for self-assigned, proof-based ho
 // a long-running agent notices when the database has been migrated.
 type tools struct {
 	dbPath string
-	typst  *typsthtml.Renderer
+	typst  *typst.Renderer
 	now    func() time.Time
 }
 
 // New returns a server whose tools change the database at dbPath. It may be used
 // while the site is running.
-func New(dbPath string, typst *typsthtml.Renderer) *mcp.Server {
-	return newServer(&tools{dbPath, typst, time.Now})
+func New(dbPath string, renderer *typst.Renderer) *mcp.Server {
+	return newServer(&tools{dbPath, renderer, time.Now})
 }
 
 func newServer(t *tools) *mcp.Server {

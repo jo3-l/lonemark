@@ -7,7 +7,7 @@ import (
 	"sort"
 
 	"github.com/jo3-l/lonemark/internal/db"
-	"github.com/jo3-l/lonemark/internal/typsthtml"
+	"github.com/jo3-l/lonemark/internal/typst"
 )
 
 // renderProblems renders every problem card: statement (or its short version), the
@@ -57,7 +57,7 @@ func scoreClass(earned float64, problem db.Problem) string {
 	}
 }
 
-func (s *Server) renderStatements(ctx context.Context, a *db.Assignment, figures map[string][]byte) []typsthtml.RenderedPart {
+func (s *Server) renderStatements(ctx context.Context, a *db.Assignment, figures map[string][]byte) []typst.RenderedPart {
 	var parts []string
 	for _, p := range a.Problems {
 		parts = append(parts, p.SiteStatement())

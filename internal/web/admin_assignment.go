@@ -16,7 +16,7 @@ import (
 	"time"
 
 	"github.com/jo3-l/lonemark/internal/db"
-	"github.com/jo3-l/lonemark/internal/typsthtml"
+	"github.com/jo3-l/lonemark/internal/typst"
 )
 
 // adminAssignmentView is the page for a new or existing assignment. It is one
@@ -69,7 +69,7 @@ func (s *Server) adminNewAssignment(w http.ResponseWriter, r *http.Request) {
 		Action:       adminCourseHref(course) + "/new-assignment",
 		Problems:     []adminProblemItem{{Problem: db.Problem{ID: "1"}, Points: "10", Editing: true}},
 		BlankProblem: adminProblemItem{Points: "10", Editing: true},
-		FigureTypes:  strings.Join(typsthtml.ImageExts, ","),
+		FigureTypes:  strings.Join(typst.ImageExts, ","),
 	})
 }
 
@@ -103,7 +103,7 @@ func (s *Server) adminAssignment(w http.ResponseWriter, r *http.Request) {
 		page: p, Assignment: a, Due: a.Due.Local().Format(dueLayout), TimeZone: a.Due.Local().Format("MST"),
 		Version: version, Action: adminAssignmentHref(a),
 		BlankProblem: adminProblemItem{Points: "10", Editing: true},
-		Figures:      slices.Sorted(maps.Keys(figures)), FigureTypes: strings.Join(typsthtml.ImageExts, ","),
+		Figures:      slices.Sorted(maps.Keys(figures)), FigureTypes: strings.Join(typst.ImageExts, ","),
 		Saved: r.URL.Query().Has("saved"), StudentViewHref: assignmentHref(a), Submitted: latest != nil,
 	}
 	points, bonus := a.TotalPoints()
@@ -143,7 +143,7 @@ func (s *Server) adminPreview(w http.ResponseWriter, r *http.Request) {
 		figures = mergeFiles(saved, figures)
 	}
 	var preview problemPreview
-	html, err := s.typst.RenderHTML(r.Context(), typsthtml.Job{Source: htmlHeader + "\n\n" + textField(r, "source") + "\n", Files: figures})
+	html, err := s.typst.RenderHTML(r.Context(), typst.Job{Source: htmlHeader + "\n\n" + textField(r, "source") + "\n", Files: figures})
 	if err != nil {
 		preview.Err = err.Error()
 	}
@@ -240,8 +240,8 @@ func readAssignmentUpload(w http.ResponseWriter, r *http.Request) (map[string][]
 		if h.Filename == "" {
 			continue // browsers send this if no file is chosen
 		}
-		if !typsthtml.IsImageName(h.Filename) {
-			return nil, fmt.Errorf("%s isn't an image that Typst can read (%s)", h.Filename, strings.Join(typsthtml.ImageExts, ", "))
+		if !typst.IsImageName(h.Filename) {
+			return nil, fmt.Errorf("%s isn't an image that Typst can read (%s)", h.Filename, strings.Join(typst.ImageExts, ", "))
 		}
 		data, err := readFormFile(h)
 		if err != nil {
@@ -294,7 +294,7 @@ func applyAssignmentForm(r *http.Request, a *db.Assignment) error {
 
 // CreateAssignment adds an assignment to d if it's valid and all its Typst
 // compiles. figures are the files that its statements use.
-func CreateAssignment(ctx context.Context, d *db.DB, r *typsthtml.Renderer, a *db.Assignment, figures map[string][]byte, now time.Time) error {
+func CreateAssignment(ctx context.Context, d *db.DB, r *typst.Renderer, a *db.Assignment, figures map[string][]byte, now time.Time) error {
 	if err := checkCompiles(ctx, r, a, figures); err != nil {
 		return err
 	}
@@ -304,7 +304,7 @@ func CreateAssignment(ctx context.Context, d *db.DB, r *typsthtml.Renderer, a *d
 // UpdateAssignment changes an assignment in d with edit, if the result is valid
 // and all its Typst compiles. edit is called twice, and must make the same
 // changes both times; see db.UpdateAssignment.
-func UpdateAssignment(ctx context.Context, d *db.DB, r *typsthtml.Renderer, assignmentKey string, edit func(a *db.Assignment, figures map[string][]byte) error, now time.Time) error {
+func UpdateAssignment(ctx context.Context, d *db.DB, r *typst.Renderer, assignmentKey string, edit func(a *db.Assignment, figures map[string][]byte) error, now time.Time) error {
 	// Compile an edited copy first: db.UpdateAssignment locks the database while
 	// it applies the edit, and compiling takes a while.
 	edited, err := d.Assignment(assignmentKey)
@@ -328,7 +328,7 @@ func UpdateAssignment(ctx context.Context, d *db.DB, r *typsthtml.Renderer, assi
 }
 
 // checkCompiles returns an error if any of an assignment's Typst doesn't compile.
-func checkCompiles(ctx context.Context, r *typsthtml.Renderer, a *db.Assignment, figures map[string][]byte) error {
+func checkCompiles(ctx context.Context, r *typst.Renderer, a *db.Assignment, figures map[string][]byte) error {
 	if errs := CheckTypstCompiles(ctx, r, a, figures); len(errs) > 0 {
 		return errors.New(strings.Join(errs, "\n"))
 	}

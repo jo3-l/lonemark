@@ -9,7 +9,7 @@ import (
 
 	"github.com/jo3-l/lonemark/internal/answerfile"
 	"github.com/jo3-l/lonemark/internal/db"
-	"github.com/jo3-l/lonemark/internal/typsthtml"
+	"github.com/jo3-l/lonemark/internal/typst"
 )
 
 // htmlHeader replaces the template's paged layout (answerfile.HeaderLine) for
@@ -23,7 +23,7 @@ var assignmentTemplateHTML []byte
 // NewTypstRenderer starts a renderer for the site's Typst: typstBin is the
 // binary, typstCommon the typst-common folder, and rendered fragments are
 // cached under cacheDir.
-func NewTypstRenderer(typstBin, cacheDir string, typstCommon fs.FS) (*typsthtml.Renderer, error) {
+func NewTypstRenderer(typstBin, cacheDir string, typstCommon fs.FS) (*typst.Renderer, error) {
 	commonFiles, err := readTree(typstCommon)
 	if err != nil {
 		return nil, fmt.Errorf("reading typst-common: %w", err)
@@ -32,7 +32,7 @@ func NewTypstRenderer(typstBin, cacheDir string, typstCommon fs.FS) (*typsthtml.
 	for name, b := range commonFiles {
 		files["typst-common/"+name] = b
 	}
-	return typsthtml.NewRenderer(typstBin, cacheDir, files)
+	return typst.NewRenderer(typstBin, cacheDir, files)
 }
 
 // readTree reads every file in fsys, by path, skipping dot files and folders.
@@ -85,10 +85,10 @@ func useHTMLHeader(src string) string {
 // renders them, each on its own so errors name the problem, then the whole
 // template as a student would start from it. figures are the files that the
 // statements use. It returns one message per failure.
-func CheckTypstCompiles(ctx context.Context, r *typsthtml.Renderer, a *db.Assignment, figures map[string][]byte) []string {
+func CheckTypstCompiles(ctx context.Context, r *typst.Renderer, a *db.Assignment, figures map[string][]byte) []string {
 	var errs []string
 	check := func(what, source string) {
-		if _, err := r.RenderHTML(ctx, typsthtml.Job{Source: source, Files: figures}); err != nil {
+		if _, err := r.RenderHTML(ctx, typst.Job{Source: source, Files: figures}); err != nil {
 			errs = append(errs, fmt.Sprintf("%s: %s does not compile:\n%s", a.Key(), what, indent(err.Error())))
 		}
 	}

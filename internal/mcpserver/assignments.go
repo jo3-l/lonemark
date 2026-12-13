@@ -12,7 +12,7 @@ import (
 	"time"
 
 	"github.com/jo3-l/lonemark/internal/db"
-	"github.com/jo3-l/lonemark/internal/typsthtml"
+	"github.com/jo3-l/lonemark/internal/typst"
 	"github.com/jo3-l/lonemark/internal/web"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -236,7 +236,7 @@ func readFigures(figures []figure) (map[string][]byte, error) {
 }
 
 func (f *figure) read() ([]byte, error) {
-	if !typsthtml.IsImageName(f.Name) {
+	if !typst.IsImageName(f.Name) {
 		return nil, errors.New("the name must end in an image extension, e.g. .svg or .png")
 	}
 	switch {
@@ -249,7 +249,7 @@ func (f *figure) read() ([]byte, error) {
 		return []byte(f.SVG), nil
 	case !filepath.IsAbs(f.Path):
 		return nil, errors.New("the path must be absolute")
-	case !typsthtml.IsImageName(f.Path):
+	case !typst.IsImageName(f.Path):
 		return nil, errors.New("the path must be of an image")
 	}
 	info, err := os.Stat(f.Path)

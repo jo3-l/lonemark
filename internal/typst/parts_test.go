@@ -1,4 +1,4 @@
-package typsthtml
+package typst
 
 import "testing"
 

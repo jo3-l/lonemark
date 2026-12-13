@@ -13,8 +13,8 @@ import (
 	"strings"
 
 	"github.com/jo3-l/lonemark/internal/config"
+	"github.com/jo3-l/lonemark/internal/typst"
 	"github.com/jo3-l/lonemark/internal/typstcommon"
-	"github.com/jo3-l/lonemark/internal/typsthtml"
 	"github.com/jo3-l/lonemark/internal/web"
 )
 
@@ -106,7 +106,7 @@ func loadConfig(home string) (*config.Config, error) {
 }
 
 // newRenderer starts a renderer for the configured typst and typst-common.
-func newRenderer(cfg *config.Config, cacheDir string) (*typsthtml.Renderer, error) {
+func newRenderer(cfg *config.Config, cacheDir string) (*typst.Renderer, error) {
 	typstCommon := typstcommon.Files()
 	if cfg.TypstCommon != "" {
 		typstCommon = os.DirFS(cfg.TypstCommon)
