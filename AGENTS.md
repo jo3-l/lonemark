@@ -23,8 +23,7 @@ network connection, for the Typst packages that `typst-common` uses.
 ## Home folder
 
 ```
-lonemark.toml       settings; may hold an API key
-grader.md           default grader prompt, for courses without their own
+lonemark.toml       settings and default grader prompt; may hold an API key
 lonemark.db         courses, assignments, submissions, grading state and
                     results (SQLite)
 logs/llm.jsonl      every LLM call, for debugging

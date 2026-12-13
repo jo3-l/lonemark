@@ -35,7 +35,7 @@ func TestStoppingWaitsForRequests(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer d.Close()
-	grader := llmgrader.NewWorker(d, &config.Config{}, "", log.New(io.Discard, "", 0), io.Discard)
+	grader := llmgrader.NewWorker(d, &config.Config{}, log.New(io.Discard, "", 0), io.Discard)
 
 	stopped := make(chan error, 1)
 	go func() { stopped <- runUntilSignal(ln, handler, grader) }()

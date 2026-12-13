@@ -27,24 +27,22 @@ const (
 // Worker grades assignments in the background, after their deadlines,
 // keeping its state and results in the database.
 type Worker struct {
-	db            *db.DB
-	cfg           *config.Config
-	defaultPrompt string // for courses without their own
-	log           *log.Logger
-	llmCallLog    io.Writer
+	db         *db.DB
+	cfg        *config.Config
+	log        *log.Logger
+	llmCallLog io.Writer
 
 	// Overridable for tests.
 	Now       func() time.Time
 	NewClient func(config.GraderConfig) (Client, error)
 }
 
-// NewWorker returns a worker that grades what's in d. cfg selects the LLM and
-// the delay before results are returned. defaultPrompt is the grader prompt for
-// courses without their own. Every LLM call is written to llmCallLog as a line
-// of JSON.
-func NewWorker(d *db.DB, cfg *config.Config, defaultPrompt string, logger *log.Logger, llmCallLog io.Writer) *Worker {
+// NewWorker returns a worker that grades what's in d. cfg selects the LLM,
+// the default grader prompt and the delay before results are returned. Every
+// LLM call is written to llmCallLog as a line of JSON.
+func NewWorker(d *db.DB, cfg *config.Config, logger *log.Logger, llmCallLog io.Writer) *Worker {
 	return &Worker{
-		db: d, cfg: cfg, defaultPrompt: defaultPrompt, log: logger, llmCallLog: llmCallLog,
+		db: d, cfg: cfg, log: logger, llmCallLog: llmCallLog,
 		Now:       time.Now,
 		NewClient: NewClient,
 	}
@@ -248,7 +246,7 @@ func (w *Worker) gradeAnswers(ctx context.Context, assignment *db.Assignment, su
 			break
 		}
 
-		req := buildRequest(w.defaultPrompt, assignment, problem, submission.Source, submission.Answers.ByProblem[problem.ID])
+		req := buildRequest(w.cfg.Grader.DefaultPrompt, assignment, problem, submission.Source, submission.Answers.ByProblem[problem.ID])
 		errs = append(errs, w.gradeAnswer(ctx, client, assignment.Key(), problem, req))
 	}
 	return errors.Join(errs...)

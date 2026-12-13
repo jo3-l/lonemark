@@ -41,6 +41,9 @@ api_key = "sk-..."
 effort = "high"                     # optional; anthropic: low|medium|high|xhigh|max, openai: reasoning_effort
 max_tokens_per_call = 16000         # optional; output limit per call, including thinking
 max_calls_per_problem = 3           # optional; LLM calls per problem, over all retries
+default_prompt = '''
+You are a strict but fair grader for a proof-based university course.
+'''                                 # optional; for courses without their own prompt
 ```
 
 `max_calls_per_problem` and `max_tokens_per_call` cap what grading can cost: at most
@@ -60,9 +63,8 @@ code = "CS 341"               # shown in the Typst header and on the site
 
 The grader (`[grader]`: provider, model, credentials) and the return delay
 (`grade_delay`, `grade_jitter`) are set only in `lonemark.toml`; a course or
-assignment can't change them. A course's `grader.md` replaces the default grader
-prompt, which is `grader.md` in the home folder. Like the settings, the default
-is read once, at startup.
+assignment can't change them. A course's own grader prompt, stored in the
+database, replaces `default_prompt`.
 
 ## `assignment.toml`
 

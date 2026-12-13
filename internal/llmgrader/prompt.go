@@ -2,7 +2,6 @@ package llmgrader
 
 import (
 	"cmp"
-	_ "embed"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"fmt"
@@ -12,11 +11,6 @@ import (
 
 	"github.com/jo3-l/lonemark/internal/db"
 )
-
-// DefaultPrompt is the default grader prompt that a new home folder starts with.
-//
-//go:embed default-prompt.md
-var DefaultPrompt string
 
 // outputFormat is appended to every grader system prompt.
 const outputFormat = `## Output format

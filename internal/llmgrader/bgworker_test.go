@@ -58,7 +58,7 @@ type workerTest struct {
 func newWorkerTest(t *testing.T, llm *fakeLLM, problems ...db.Problem) *workerTest {
 	wt := &workerTest{
 		t: t, llm: llm, now: due,
-		cfg: &config.Config{Grader: config.GraderConfig{MaxCallsPerProblem: 3}},
+		cfg: &config.Config{Grader: config.GraderConfig{DefaultPrompt: "Grade.", MaxCallsPerProblem: 3}},
 	}
 	dbPath := filepath.Join(t.TempDir(), "lonemark.db")
 	if _, err := db.CreateSQLiteDB(dbPath); err != nil {
@@ -98,7 +98,7 @@ func (wt *workerTest) run() time.Time {
 // restart replaces the worker, keeping only what's stored.
 func (wt *workerTest) restart(d *db.DB) {
 	wt.failedRuns = 0
-	wt.Worker = NewWorker(d, wt.cfg, "Grade.", log.New(io.Discard, "", 0), io.Discard)
+	wt.Worker = NewWorker(d, wt.cfg, log.New(io.Discard, "", 0), io.Discard)
 	wt.Now = func() time.Time { return wt.now }
 	wt.NewClient = func(config.GraderConfig) (Client, error) { return wt.llm, nil }
 }

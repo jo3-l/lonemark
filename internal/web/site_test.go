@@ -134,8 +134,8 @@ func TestEditedAfterSubmitting(t *testing.T) {
 	site.now = testDue.Add(time.Minute)
 	site.expect("closed", append(has, `class="sb tbd"`), hasNot)
 
-	cfg := &config.Config{Grader: config.GraderConfig{Provider: "fake", MaxCallsPerProblem: 3}}
-	g := llmgrader.NewWorker(site.db, cfg, "Grade.", site.log, io.Discard)
+	cfg := &config.Config{Grader: config.GraderConfig{Provider: "fake", DefaultPrompt: "Grade.", MaxCallsPerProblem: 3}}
+	g := llmgrader.NewWorker(site.db, cfg, site.log, io.Discard)
 	g.Now = site.Now
 	if next, _ := g.GradeDueAssignments(context.Background(), 0); !next.IsZero() {
 		t.Fatalf("grading didn't finish; next = %v", next)

@@ -42,16 +42,12 @@ func serve(home, addr string, logger *log.Logger) error {
 	}
 	defer unlock()
 
-	// 2. Load the configuration, grader prompt and database, creating what's missing.
+	// 2. Load the configuration and database, creating what's missing.
 	err = setupHomeFolder(home, logger)
 	if err != nil {
 		return err
 	}
 	cfg, err := loadConfig(home)
-	if err != nil {
-		return err
-	}
-	graderPrompt, err := os.ReadFile(filepath.Join(home, "grader.md"))
 	if err != nil {
 		return err
 	}
@@ -77,7 +73,7 @@ func serve(home, addr string, logger *log.Logger) error {
 	}
 	defer llmCallLog.Close()
 
-	grader := llmgrader.NewWorker(d, cfg, string(graderPrompt), logger, llmCallLog)
+	grader := llmgrader.NewWorker(d, cfg, logger, llmCallLog)
 
 	// 4. Start the web server, and the worker in the background.
 	site := web.NewServer(d, renderer, logger)
@@ -90,7 +86,7 @@ func serve(home, addr string, logger *log.Logger) error {
 }
 
 // setupHomeFolder creates whatever is missing in the home folder: the
-// settings, the default grader prompt and the database.
+// settings and the database.
 func setupHomeFolder(home string, logger *log.Logger) error {
 	configPath := filepath.Join(home, "lonemark.toml")
 	ok, err := config.Create(configPath)
@@ -99,15 +95,6 @@ func setupHomeFolder(home string, logger *log.Logger) error {
 	}
 	if ok {
 		logCreated(logger, configPath)
-	}
-
-	graderPromptPath := filepath.Join(home, "grader.md")
-	ok, err = createGraderPrompt(graderPromptPath)
-	if err != nil {
-		return err
-	}
-	if ok {
-		logCreated(logger, graderPromptPath)
 	}
 
 	dbPath := filepath.Join(home, "lonemark.db")
@@ -119,20 +106,6 @@ func setupHomeFolder(home string, logger *log.Logger) error {
 		logCreated(logger, dbPath)
 	}
 	return nil
-}
-
-// createGraderPrompt writes the built-in grader prompt at path unless there's
-// already a file there, and returns whether the file was written to.
-func createGraderPrompt(path string) (bool, error) {
-	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
-	if errors.Is(err, fs.ErrExist) {
-		return false, nil
-	}
-	if err != nil {
-		return false, err
-	}
-	_, err = f.WriteString(llmgrader.DefaultPrompt)
-	return err == nil, errors.Join(err, f.Close())
 }
 
 // openLLMLog opens the log of LLM calls at path for appending, creating it and
