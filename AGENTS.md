@@ -1,0 +1,62 @@
+# lonemark
+
+A small local site for self-assigned, proof-based homework. Assignments are
+TOML + Typst files. The student downloads a Typst template, writes their
+answers, and uploads the `.typ` (along with any images it uses) before the
+deadline. After the deadline an LLM grades each problem, and after a delay (plus
+jitter) the annotated work comes back. See `AUTHORING.md` for the content format.
+
+## Develop
+
+Requires Go 1.27+ and Typst 0.15 (`typst` on `PATH`). The first compile needs a
+network connection, for the Typst packages that `typst-common` uses.
+
+- `just test` vets and runs the tests, which use temporary folders.
+- `just dev` runs the working tree against `./dev-home`. Don't run lonemark
+  against `~/.lonemark`, the default home folder: it has the user's real data.
+- Set `provider = "fake"` under `[grader]` in the home folder's `lonemark.toml`
+  to try grading without an LLM.
+- To change the database's schema, add a file to `internal/db/migrations/`;
+  never edit a released one. lonemark refuses to start on an older schema until
+  `lonemark migrate` is run.
+
+## Home folder
+
+```
+lonemark.toml       settings; may hold an API key
+content/            courses, assignments, grader prompts (see AUTHORING.md)
+lonemark.db         submissions, grading state and results (SQLite)
+logs/llm.jsonl      every LLM call, for debugging
+cache/              rendered HTML; safe to delete
+```
+
+Only one server can use a folder at a time. Stop it before running `regrade` or
+`retry-grading`; `check` works while it runs.
+
+## Layout
+
+```
+internal/
+  config/        lonemark.toml, read once at startup
+  db/            lonemark's data store: the entity types (model.go), the content
+                 directory (courses, assignments, prompts; reloaded on change)
+                 and a SQLite database (submissions and their answers, grading
+                 states and results). Nothing else touches either.
+  answerfile/    the file students download, fill in and hand in: the
+                 generated template, and cutting a filled-in copy back into
+                 answers. No file I/O.
+  typsthtml/     compiling to HTML: jobs are a source plus files (data); workdirs
+                 and the cache are internal
+  typstcommon/   the built-in copy of typst-common, less what assignments don't use
+  llmgrader/     grading with an LLM: one answer (prompt, model call via the
+                 official Anthropic and OpenAI SDKs, feedback validation), the
+                 call log, and the background worker (bgworker.go) that grades
+                 assignments at their deadlines
+  web/           pages: each handler reads, derives its view with pure functions
+                 (e.g. progressOf), and renders; typst.go swaps the
+                 template's paged layout for assignment-template-html.typ, and
+                 answer_annotations.go highlights the passages comments refer to
+  tomlx/         strict TOML decoding, shared by config and db
+cmd/lonemark/    serve, check, migrate, regrade, retry-grading; finding, creating
+                 and locking the home folder (home.go)
+```
