@@ -14,10 +14,7 @@ type RenderedPart struct {
 	Err  string // why this part couldn't be rendered, or ""
 }
 
-// RenderHTMLParts renders markup pieces that share a prefix (header, the user's
-// #lets, ...). It first compiles them as one document, so that
-// cross-references and counters work as in the PDF. If that fails, each part
-// is compiled on its own, so one broken part doesn't hide the others.
+// RenderHTMLParts renders markup pieces that share a prefix (header, the user's #let's, ...).
 func (r *Renderer) RenderHTMLParts(ctx context.Context, prefix string, parts []string, files map[string][]byte) []RenderedPart {
 	out := make([]RenderedPart, len(parts))
 	var b strings.Builder
@@ -25,6 +22,8 @@ func (r *Renderer) RenderHTMLParts(ctx context.Context, prefix string, parts []s
 	for _, p := range parts {
 		fmt.Fprintf(&b, "\n#html.elem(\"div\", attrs: (class: \"lm-part\"))[\n%s\n]\n", p)
 	}
+
+	// Try to compile as one document.
 	if body, err := r.RenderHTML(ctx, Job{Source: b.String(), Files: files}); err == nil {
 		if split, ok := splitParts(body, len(parts)); ok {
 			for i, html := range split {
@@ -34,6 +33,7 @@ func (r *Renderer) RenderHTMLParts(ctx context.Context, prefix string, parts []s
 		}
 	}
 
+	// If the above failed, then compile each part on its own.
 	var wg sync.WaitGroup
 	for i, p := range parts {
 		wg.Go(func() {

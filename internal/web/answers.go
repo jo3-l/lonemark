@@ -135,8 +135,7 @@ type renderedAnswer struct {
 	err         error
 }
 
-// renderAnswers renders the answers (with highlights) together; an answer
-// that fails is rendered alone, dropping highlights until it compiles.
+// renderAnswers renders the answers with highlights.
 func (s *Server) renderAnswers(ctx context.Context, preamble string, files map[string][]byte, jobs []answerJob) []renderedAnswer {
 	rendered := make([]renderedAnswer, len(jobs))
 	sources := make([]string, len(jobs))
@@ -155,9 +154,9 @@ func (s *Server) renderAnswers(ctx context.Context, preamble string, files map[s
 	return rendered
 }
 
-// renderFeedback renders the summary and comments (Typst markup) on a graded
-// answer, in which the annotations numbered in highlighted are visible. Text
-// that doesn't compile is shown plain.
+// renderFeedback renders the summary and comments on a graded answer, in which
+// the annotations numbered in highlighted are visible. Text that doesn't
+// compile is shown plain.
 func (s *Server) renderFeedback(ctx context.Context, job answerJob, highlighted []int) *feedbackView {
 	texts := []string{job.result.FeedbackSummary}
 	for _, c := range job.result.FeedbackComments {

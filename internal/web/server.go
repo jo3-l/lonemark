@@ -50,7 +50,6 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /a/{course}/{id}/submit", s.submit)
 	mux.Handle("GET /fonts/", fontHandler())
 	s.handleAdmin(mux)
-	// There is no login, so stop other websites from submitting forms to this one.
 	return http.NewCrossOriginProtection().Handler(mux)
 }
 
@@ -92,7 +91,6 @@ func (s *Server) render(w http.ResponseWriter, status int, name string, data any
 	buf.WriteTo(w)
 }
 
-// serverError logs err and responds 500.
 func (s *Server) serverError(w http.ResponseWriter, err error) {
 	s.log.Print(err)
 	http.Error(w, err.Error(), http.StatusInternalServerError)
@@ -126,11 +124,10 @@ func (s *Server) lookupCourse(w http.ResponseWriter, r *http.Request) *db.Course
 	return co
 }
 
-// fontHandler serves the bundled fonts. They never change between builds,
-// so browsers may cache them for a long time.
 func fontHandler() http.Handler {
 	fs := http.FileServerFS(fontFS)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// Fonts never change between builds, so set a long cache time.
 		w.Header().Set("Cache-Control", "public, max-age=604800")
 		fs.ServeHTTP(w, r)
 	})
