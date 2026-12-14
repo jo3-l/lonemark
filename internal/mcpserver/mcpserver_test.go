@@ -106,6 +106,7 @@ func (agent *testAgent) createTestAssignment() {
 const testSVG = `<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"/>`
 
 func TestCreateAndGet(t *testing.T) {
+	t.Parallel()
 	agent := newTestAgent(t)
 	agent.createTestAssignment()
 
@@ -144,6 +145,7 @@ func TestCreateAndGet(t *testing.T) {
 
 // An update changes only what it's given.
 func TestUpdate(t *testing.T) {
+	t.Parallel()
 	agent := newTestAgent(t)
 	agent.createTestAssignment()
 	want, err := agent.db.Assignment("c/a")
@@ -194,6 +196,7 @@ func (agent *testAgent) expectAssignment(when string, want *db.Assignment) {
 
 // Calls that fail explain why, and save nothing.
 func TestFailedCalls(t *testing.T) {
+	t.Parallel()
 	agent := newTestAgent(t)
 	agent.createTestAssignment()
 	before, err := agent.db.Assignment("c/a")

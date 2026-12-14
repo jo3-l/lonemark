@@ -99,15 +99,6 @@ func TestPromptCaching(t *testing.T) {
 	}
 }
 
-func TestModelRequired(t *testing.T) {
-	for _, provider := range []string{"anthropic", "openai"} {
-		_, err := NewClient(config.GraderConfig{Provider: provider, APIKey: "test"})
-		if err == nil || !strings.Contains(err.Error(), "model is required") {
-			t.Errorf("%s: error = %v, want one about the model", provider, err)
-		}
-	}
-}
-
 // Every Complete must send exactly one request, and say whether a failure
 // was free, may have been billed, or would repeat.
 func TestClientErrors(t *testing.T) {

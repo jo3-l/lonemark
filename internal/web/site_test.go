@@ -113,6 +113,7 @@ func (site *testSite) expect(when string, has, hasNot []string) {
 // Editing an assignment after submitting keeps the answers, which are
 // shown and graded with the current version. Grading uses the fake LLM.
 func TestEditedAfterSubmitting(t *testing.T) {
+	t.Parallel()
 	site := newTestSite(t)
 	if w := site.submit("My complete answer."); w.Code != http.StatusSeeOther {
 		t.Fatalf("submitting: status %d: %s", w.Code, w.Body)
@@ -140,6 +141,7 @@ func TestEditedAfterSubmitting(t *testing.T) {
 }
 
 func TestNothingSubmitted(t *testing.T) {
+	t.Parallel()
 	site := newTestSite(t)
 	site.expect("open", []string{"Not submitted yet", "No answer submitted", `class="sb tbd"`}, nil)
 	site.now = testDue.Add(time.Minute)
@@ -148,6 +150,7 @@ func TestNothingSubmitted(t *testing.T) {
 
 // An upload isn't saved if the deadline passes while it's being checked.
 func TestSubmitAcrossDeadline(t *testing.T) {
+	t.Parallel()
 	site := newTestSite(t)
 	site.now = testDue.Add(-time.Second)
 	site.Now = func() time.Time {
@@ -169,6 +172,7 @@ func TestSubmitAcrossDeadline(t *testing.T) {
 
 // Pages that can't read the database fail, rather than show work as missing.
 func TestDatabaseError(t *testing.T) {
+	t.Parallel()
 	site := newTestSite(t)
 	site.db.Close()
 	for _, path := range []string{"/", "/c/c", "/a/c/a"} {

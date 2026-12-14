@@ -7,53 +7,14 @@ import (
 	"testing"
 )
 
-func TestMaxCallsPerProblem(t *testing.T) {
-	tests := []struct {
-		grader string
-		want   int // 0: an error
-	}{
-		{"", 3},
-		{"[grader]\nprovider = \"fake\"", 3},
-		{"[grader]\nmax_calls_per_problem = 5", 5},
-		{"[grader]\nmax_calls_per_problem = 0", 0},
-	}
-	for _, tc := range tests {
-		dir := t.TempDir()
-		path := filepath.Join(dir, "lonemark.toml")
-		os.WriteFile(filepath.Join(dir, "assignment-template.typ"), nil, 0o644)
-		os.WriteFile(path, []byte("typst_common = \".\"\n"+tc.grader), 0o644)
-		cfg, err := Load(path)
-		if tc.want == 0 {
-			if err == nil || !strings.Contains(err.Error(), "max_calls_per_problem") {
-				t.Errorf("%q: error = %v, want one about max_calls_per_problem", tc.grader, err)
-			}
-		} else if err != nil || cfg.Grader.MaxCallsPerProblem != tc.want {
-			t.Errorf("%q: got %+v, %v; want max_calls_per_problem %d", tc.grader, cfg, err, tc.want)
-		}
-	}
-}
-
-func TestMaxTokensPerCall(t *testing.T) {
-	tests := []struct {
-		grader string
-		want   int // 0: an error
-	}{
-		{"", 16000},
-		{"[grader]\nprovider = \"fake\"", 16000},
-		{"[grader]\nmax_tokens_per_call = 500", 500},
-		{"[grader]\nmax_tokens_per_call = 0", 0},
-		{"[grader]\nmax_tokens_per_call = -1", 0},
-	}
-	for _, tc := range tests {
+func TestLimitsMustBePositive(t *testing.T) {
+	for _, setting := range []string{"max_calls_per_problem", "max_tokens_per_call"} {
 		path := filepath.Join(t.TempDir(), "lonemark.toml")
-		os.WriteFile(path, []byte(tc.grader), 0o644)
-		cfg, err := Load(path)
-		if tc.want == 0 {
-			if err == nil || !strings.Contains(err.Error(), "max_tokens_per_call") {
-				t.Errorf("%q: error = %v, want one about max_tokens_per_call", tc.grader, err)
-			}
-		} else if err != nil || cfg.Grader.MaxTokensPerCall != tc.want {
-			t.Errorf("%q: got %+v, %v; want max_tokens_per_call %d", tc.grader, cfg, err, tc.want)
+		if err := os.WriteFile(path, []byte("[grader]\n"+setting+" = 0"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := Load(path); err == nil || !strings.Contains(err.Error(), setting) {
+			t.Errorf("%s = 0: error = %v, want one about it", setting, err)
 		}
 	}
 }

@@ -103,6 +103,7 @@ func setProblems(form url.Values, problems ...db.Problem) {
 }
 
 func TestAdminCreateAndEditCourse(t *testing.T) {
+	t.Parallel()
 	site := newTestSite(t)
 	expectCourse := func(want db.Course) {
 		t.Helper()
@@ -118,6 +119,7 @@ func TestAdminCreateAndEditCourse(t *testing.T) {
 
 // Creating a course must not overwrite one that has the same ID.
 func TestAdminCreateDuplicateCourse(t *testing.T) {
+	t.Parallel()
 	site := newTestSite(t)
 	w := site.postForm("/admin/new-course", url.Values{"id": {"c"}, "name": {"Typed name"}})
 	if w.Code != http.StatusUnprocessableEntity {
@@ -134,6 +136,7 @@ func TestAdminCreateDuplicateCourse(t *testing.T) {
 }
 
 func TestAdminCreateAssignment(t *testing.T) {
+	t.Parallel()
 	site := newTestSite(t)
 	want := &db.Assignment{
 		ID: "b", Course: &db.Course{ID: "c", Name: "Course"}, Title: "Second", Num: int64(2), Due: testDue,
@@ -156,6 +159,7 @@ func TestAdminCreateAssignment(t *testing.T) {
 }
 
 func TestAdminSaveAssignment(t *testing.T) {
+	t.Parallel()
 	site := newTestSite(t)
 	want := site.mustAssignment("c/a")
 	want.Title, want.Num = "Renamed", nil
@@ -172,6 +176,7 @@ func TestAdminSaveAssignment(t *testing.T) {
 }
 
 func TestAdminInvalidProblems(t *testing.T) {
+	t.Parallel()
 	site := newTestSite(t)
 	before := site.mustAssignment("c/a")
 	for _, tc := range []struct {
@@ -193,6 +198,7 @@ func TestAdminInvalidProblems(t *testing.T) {
 
 // Saving a page that is out of date must not undo what an agent did meanwhile.
 func TestAdminSaveAfterEditElsewhere(t *testing.T) {
+	t.Parallel()
 	site := newTestSite(t)
 	form := site.openForm()
 
@@ -209,6 +215,7 @@ func TestAdminSaveAfterEditElsewhere(t *testing.T) {
 }
 
 func TestAdminFigures(t *testing.T) {
+	t.Parallel()
 	site := newTestSite(t)
 	form := site.openForm()
 	setProblems(form, boxProblem)
@@ -234,6 +241,7 @@ func TestAdminFigures(t *testing.T) {
 
 // A preview can use both figures that are being uploaded and saved ones.
 func TestAdminPreview(t *testing.T) {
+	t.Parallel()
 	site := newTestSite(t)
 	form := url.Values{"assignment": {"c/a"}, "source": {boxProblem.Statement}}
 	expectPreview := func(when, want string, figureNames ...string) {
@@ -253,6 +261,7 @@ func TestAdminPreview(t *testing.T) {
 
 // Other websites can't submit forms to this one, which has no login.
 func TestCrossOriginPostRefused(t *testing.T) {
+	t.Parallel()
 	site := newTestSite(t)
 	deleteFrom := func(fetchSite string) int {
 		req := httptest.NewRequest("POST", "/admin/a/c/a/delete", nil)

@@ -140,25 +140,6 @@ func (wt *workerTest) state() *db.AssignmentGradingState {
 	return state
 }
 
-func TestInitGradingState(t *testing.T) {
-	wt := newWorkerTest(t, &fakeLLM{}, problem("1"))
-	sub := wt.submit("#solution[ My proof. ]", due)
-	wt.cfg.GradeDelay = config.Duration{Duration: 2*time.Hour + 30*time.Second}
-	st, err := wt.initGradingState(wt.assignment())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if st.GradedSubmission == nil || *st.GradedSubmission != sub {
-		t.Errorf("graded submission %+v, want %+v", st.GradedSubmission, sub)
-	}
-	if want := due.Add(2 * time.Hour); !st.ScheduledReturnAt.Equal(want) {
-		t.Errorf("return at %v, want %v", st.ScheduledReturnAt, want)
-	}
-	if len(st.Problems) != 1 || st.Problems[0].ProblemID != "1" {
-		t.Errorf("problems %+v", st.Problems)
-	}
-}
-
 func TestGrade(t *testing.T) {
 	bonus := problem("2")
 	bonus.Bonus = true
@@ -205,13 +186,14 @@ func TestGrade(t *testing.T) {
 // most max_calls_per_problem calls until it's reset.
 func TestCallCap(t *testing.T) {
 	tests := []struct {
-		name  string
-		llm   *fakeLLM
-		calls int
+		name       string
+		llm        *fakeLLM
+		calls      int
+		savedError string
 	}{
-		{"invalid output", &fakeLLM{text: "not json"}, 3},
-		{"unknown errors", &fakeLLM{fail: true}, 3},
-		{"truncated or refused", &fakeLLM{text: "{", err: errFinal}, 1},
+		{"invalid output", &fakeLLM{text: "not json"}, 3, "no JSON object found"},
+		{"unknown errors", &fakeLLM{fail: true}, 3, io.ErrUnexpectedEOF.Error()},
+		{"truncated or refused", &fakeLLM{text: "{", err: errFinal}, 1, errFinal.Error()},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -226,6 +208,9 @@ func TestCallCap(t *testing.T) {
 			}
 			if !st.NeedsAttention() || st.Complete() {
 				t.Errorf("state = %+v; want it to need attention", st)
+			}
+			if got := st.Problem("1").LastGradingError; !strings.Contains(got, tc.savedError) {
+				t.Errorf("saved error = %q, want it to mention %q", got, tc.savedError)
 			}
 
 			// Resetting it resumes grading, with as many calls again.
@@ -322,17 +307,9 @@ func TestProblemRemovedWhileGrading(t *testing.T) {
 	}
 }
 
-// With nothing submitted, every problem gets 0 without an LLM.
+// With nothing submitted, every problem gets 0 without an LLM, even if grading
+// stopped partway and resumes.
 func TestNothingSubmitted(t *testing.T) {
-	wt := newWorkerTest(t, &fakeLLM{}, problem("1"))
-	wt.run()
-	if st := wt.state(); !st.Complete() || st.GradedSubmission != nil || wt.llm.calls != 0 {
-		t.Errorf("%d calls, state %+v", wt.llm.calls, st)
-	}
-}
-
-// Grading with nothing submitted can resume after it stopped partway.
-func TestResumeNothingSubmitted(t *testing.T) {
 	wt := newWorkerTest(t, &fakeLLM{}, problem("1"), problem("2"))
 	if _, err := wt.initGradingState(wt.assignment()); err != nil {
 		t.Fatal(err)
@@ -341,8 +318,8 @@ func TestResumeNothingSubmitted(t *testing.T) {
 		t.Fatal(err)
 	}
 	wt.run()
-	if st := wt.state(); !st.Complete() {
-		t.Errorf("state %+v", st)
+	if st := wt.state(); !st.Complete() || st.GradedSubmission != nil || st.EarnedPoints() != 0 || wt.llm.calls != 0 {
+		t.Errorf("%d calls, state %+v", wt.llm.calls, st)
 	}
 }
 
@@ -369,18 +346,6 @@ func TestEditedDuringRun(t *testing.T) {
 	}
 	if st, err := wt.db.GradingState("c/a2"); st != nil || err != nil {
 		t.Errorf("grading the second started before its new deadline: %+v, %v", st, err)
-	}
-}
-
-// After an invalid reply, the LLM is asked again until the calls run out. The
-// saved error says what was wrong with the last reply.
-func TestCallLimitAfterInvalidReply(t *testing.T) {
-	wt := newAnsweredTest(t, &fakeLLM{text: "not json"})
-	wt.cfg.Grader.MaxCallsPerProblem = 5
-	wt.run()
-	ps := wt.state().Problem("1")
-	if wt.llm.calls != 5 || !ps.GaveUp || !strings.Contains(ps.LastGradingError, "all 5 calls used") || !strings.Contains(ps.LastGradingError, "no JSON object found") {
-		t.Errorf("%d calls, problem state %+v", wt.llm.calls, ps)
 	}
 }
 

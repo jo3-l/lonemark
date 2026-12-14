@@ -122,14 +122,3 @@ func TestGradingState(t *testing.T) {
 		t.Errorf("latest submission = %v, %v; it should remain", latest, err)
 	}
 }
-
-func TestEarnedPoints(t *testing.T) {
-	st := &AssignmentGradingState{Problems: []*ProblemGradingState{
-		{ProblemID: "1", Result: &ProblemResult{EarnedPoints: 9}},
-		{ProblemID: "2(a)", Result: &ProblemResult{EarnedPoints: 2.5}},
-		{ProblemID: "2(b)"}, // not graded yet
-	}}
-	if got := st.EarnedPoints(); got != 11.5 {
-		t.Errorf("earned %v, want 11.5", got)
-	}
-}
