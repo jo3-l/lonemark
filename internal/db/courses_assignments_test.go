@@ -75,9 +75,9 @@ func TestCourseAndAssignmentRoundTrip(t *testing.T) {
 
 func TestListCoursesAndAssignments(t *testing.T) {
 	d := openTest(t)
-	courseIDs := func() []string {
+	courseIDs := func(adhocPolicy AdhocPolicy) []string {
 		t.Helper()
-		courses, err := d.Courses()
+		courses, err := d.Courses(adhocPolicy)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -87,8 +87,11 @@ func TestListCoursesAndAssignments(t *testing.T) {
 		}
 		return ids
 	}
-	if got := courseIDs(); len(got) > 0 {
+	if got := courseIDs(IncludeAdhocIfNonempty); len(got) > 0 {
 		t.Errorf("a new database has the courses %v", got)
+	}
+	if got, want := courseIDs(IncludeAdhocAlways), []string{AdhocID}; !slices.Equal(got, want) {
+		t.Errorf("a new database has the courses %v, want %v", got, want)
 	}
 	b, z := &Course{ID: "b", Name: "B"}, &Course{ID: "z", Name: "Z"}
 	for _, co := range []*Course{z, b} {
@@ -106,8 +109,10 @@ func TestListCoursesAndAssignments(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if got, want := courseIDs(), []string{"b", "z", AdhocID}; !slices.Equal(got, want) {
-		t.Errorf("courses = %v, want %v", got, want)
+	for _, adhocPolicy := range []AdhocPolicy{IncludeAdhocAlways, IncludeAdhocIfNonempty} {
+		if got, want := courseIDs(adhocPolicy), []string{"b", "z", AdhocID}; !slices.Equal(got, want) {
+			t.Errorf("courses with policy %v = %v, want %v", adhocPolicy, got, want)
+		}
 	}
 
 	keys := func(assignments []*Assignment, err error) []string {

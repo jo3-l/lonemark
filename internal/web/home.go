@@ -2,6 +2,8 @@ package web
 
 import (
 	"net/http"
+
+	"github.com/jo3-l/lonemark/internal/db"
 )
 
 type homeCourse struct {
@@ -21,7 +23,7 @@ func (s *Server) home(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	p.Crumbs = []crumb{{"Courses", ""}}
-	courses, err := s.db.Courses()
+	courses, err := s.db.Courses(db.IncludeAdhocIfNonempty)
 	if err != nil {
 		s.serverError(w, err)
 		return

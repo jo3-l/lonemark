@@ -10,12 +10,19 @@ import (
 	"strings"
 )
 
-// Courses lists the courses by ID. The ad-hoc pseudo-course is last, and is
-// left out if it has no assignments.
-func (d *DB) Courses() ([]*Course, error) {
+// AdhocPolicy controls when Courses includes the ad-hoc pseudo-course.
+type AdhocPolicy int
+
+const (
+	IncludeAdhocAlways     AdhocPolicy = iota
+	IncludeAdhocIfNonempty             // only if it has assignments
+)
+
+// Courses lists the courses by ID, with the ad-hoc pseudo-course last.
+func (d *DB) Courses(adhocPolicy AdhocPolicy) ([]*Course, error) {
 	rows, err := d.conn.Query(`SELECT course_id, name, code, grader_prompt FROM courses
-		WHERE course_id != ?1 OR EXISTS (SELECT 1 FROM assignments WHERE course_id = ?1)
-		ORDER BY course_id = ?1, course_id`, AdhocID)
+		WHERE course_id != ?1 OR ?2 OR EXISTS (SELECT 1 FROM assignments WHERE course_id = ?1)
+		ORDER BY course_id = ?1, course_id`, AdhocID, adhocPolicy == IncludeAdhocAlways)
 	if err != nil {
 		return nil, fmt.Errorf("listing the courses: %w", err)
 	}

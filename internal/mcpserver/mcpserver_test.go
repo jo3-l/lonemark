@@ -136,7 +136,8 @@ func TestCreateAndGet(t *testing.T) {
 	if err := json.Unmarshal([]byte(agent.mustCall("list_courses", args{})), &list); err != nil {
 		t.Fatal(err)
 	}
-	if len(list.Courses) != 1 || list.Courses[0].Code != "C 1" || len(list.Courses[0].Assignments) != 1 || list.Courses[0].Assignments[0].Assignment != "c/a" {
+	if len(list.Courses) != 2 || list.Courses[0].Code != "C 1" || len(list.Courses[0].Assignments) != 1 || list.Courses[0].Assignments[0].Assignment != "c/a" ||
+		list.Courses[1].ID != db.AdhocID {
 		t.Errorf("courses = %+v", list)
 	}
 }

@@ -25,7 +25,7 @@ func check(home string) error {
 		return err
 	}
 	defer d.Close()
-	courses, err := d.Courses()
+	courses, err := d.Courses(db.IncludeAdhocIfNonempty)
 	if err != nil {
 		return err
 	}

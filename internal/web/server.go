@@ -70,7 +70,7 @@ type crumb struct{ Label, Href string }
 
 // newPage returns a page whose sidebar lists the courses.
 func (s *Server) newPage(title string) (page, error) {
-	courses, err := s.db.Courses()
+	courses, err := s.db.Courses(db.IncludeAdhocIfNonempty)
 	if err != nil {
 		return page{}, err
 	}

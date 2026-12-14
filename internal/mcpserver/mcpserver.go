@@ -94,7 +94,7 @@ func (t *tools) listCourses(context.Context, *mcp.CallToolRequest, noArgs) (*mcp
 		return nil, courseList{}, err
 	}
 	defer d.Close()
-	courses, err := d.Courses()
+	courses, err := d.Courses(db.IncludeAdhocAlways)
 	if err != nil {
 		return nil, courseList{}, err
 	}

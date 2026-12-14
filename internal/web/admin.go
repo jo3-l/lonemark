@@ -13,7 +13,7 @@ import (
 )
 
 // handleAdmin adds the pages for managing courses and assignments. There is no
-// login: the site is meant to be served only to this computer.
+// login: the site is meant to be served only locally.
 func (s *Server) handleAdmin(mux *http.ServeMux) {
 	mux.HandleFunc("GET /admin", s.adminHome)
 	mux.HandleFunc("GET /admin/agents", s.adminAgents)
@@ -35,26 +35,10 @@ func (s *Server) handleAdmin(mux *http.ServeMux) {
 func adminCourseHref(co *db.Course) string        { return "/admin" + courseHref(co) }
 func adminAssignmentHref(a *db.Assignment) string { return "/admin" + assignmentHref(a) }
 
-// adminCourses lists the courses, always with the ad-hoc one.
-func (s *Server) adminCourses() ([]*db.Course, error) {
-	courses, err := s.db.Courses()
-	if err != nil {
-		return nil, err
-	}
-	if len(courses) == 0 || courses[len(courses)-1].ID != db.AdhocID {
-		adhoc, err := s.db.Course(db.AdhocID)
-		if err != nil {
-			return nil, err
-		}
-		courses = append(courses, adhoc)
-	}
-	return courses, nil
-}
-
 // newAdminPage returns an admin page whose sidebar lists the courses. crumbs
 // come after the one for the admin home page.
 func (s *Server) newAdminPage(title string, crumbs ...crumb) (page, error) {
-	courses, err := s.adminCourses()
+	courses, err := s.db.Courses(db.IncludeAdhocAlways)
 	if err != nil {
 		return page{}, err
 	}
@@ -84,7 +68,7 @@ func (s *Server) adminHome(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	p.Crumbs = []crumb{{"Admin", ""}}
-	courses, err := s.adminCourses()
+	courses, err := s.db.Courses(db.IncludeAdhocAlways)
 	if err != nil {
 		s.serverError(w, err)
 		return
