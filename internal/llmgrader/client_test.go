@@ -110,24 +110,22 @@ func TestClientErrors(t *testing.T) {
 		body           string
 		want           error // nil: neither errRejected nor errFinal
 		usage          Usage
-		extra          int
 	}{
-		{"rate limit", "anthropic", 429, "application/json", `{"type":"error","error":{"type":"rate_limit_error","message":"slow down"}}`, errRejected, Usage{}, 0},
-		{"rate limit", "openai", 429, "application/json", `{"error":{"message":"slow down"}}`, errRejected, Usage{}, 0},
-		{"HTML outage", "anthropic", 502, "text/html", `<html>`, errRejected, Usage{}, 0},
-		{"HTML outage", "openai", 502, "text/html", `<html>`, errRejected, Usage{}, 0},
-		{"gateway timeout", "anthropic", 504, "application/json", `{}`, nil, Usage{}, 0},
-		{"gateway timeout", "openai", 504, "application/json", `{}`, nil, Usage{}, 0},
-		{"garbled reply", "anthropic", 200, "application/json", `{`, nil, Usage{}, 0},
-		{"garbled reply", "openai", 200, "application/json", `{`, nil, Usage{}, 0},
+		{"rate limit", "anthropic", 429, "application/json", `{"type":"error","error":{"type":"rate_limit_error","message":"slow down"}}`, errRejected, Usage{}},
+		{"rate limit", "openai", 429, "application/json", `{"error":{"message":"slow down"}}`, errRejected, Usage{}},
+		{"HTML outage", "anthropic", 502, "text/html", `<html>`, errRejected, Usage{}},
+		{"HTML outage", "openai", 502, "text/html", `<html>`, errRejected, Usage{}},
+		{"gateway timeout", "anthropic", 504, "application/json", `{}`, nil, Usage{}},
+		{"gateway timeout", "openai", 504, "application/json", `{}`, nil, Usage{}},
+		{"garbled reply", "anthropic", 200, "application/json", `{`, nil, Usage{}},
+		{"garbled reply", "openai", 200, "application/json", `{`, nil, Usage{}},
 		{"truncated", "anthropic", 200, "application/json", `{"stop_reason":"max_tokens","content":[],` + anthropicUsage + `}`,
-			errFinal, Usage{InputTokens: 10, CacheReadTokens: 5, OutputTokens: 7}, 0},
+			errFinal, Usage{InputTokens: 10, CacheReadTokens: 5, OutputTokens: 7}},
 		{"truncated", "openai", 200, "application/json",
 			`{"choices":[{"finish_reason":"length","message":{"content":"{"}}],"usage":{"prompt_tokens":15,"completion_tokens":7,"prompt_tokens_details":{"cached_tokens":5}}}`,
-			errFinal, Usage{InputTokens: 10, CacheReadTokens: 5, OutputTokens: 7}, 0},
-		{"refused after a fallback", "anthropic", 200, "application/json",
-			`{"stop_reason":"refusal","content":[],"usage":{"input_tokens":1,"output_tokens":2,"iterations":[{"type":"message","input_tokens":10,"output_tokens":20},{"type":"fallback_message","input_tokens":1,"output_tokens":2}]}}`,
-			errFinal, Usage{InputTokens: 11, OutputTokens: 22}, 1},
+			errFinal, Usage{InputTokens: 10, CacheReadTokens: 5, OutputTokens: 7}},
+		{"refused", "anthropic", 200, "application/json", `{"stop_reason":"refusal","content":[],` + anthropicUsage + `}`,
+			errFinal, Usage{InputTokens: 10, CacheReadTokens: 5, OutputTokens: 7}},
 	}
 	for _, tc := range tests {
 		t.Run(tc.provider+" "+tc.name, func(t *testing.T) {
@@ -150,8 +148,8 @@ func TestClientErrors(t *testing.T) {
 			if requests != 1 {
 				t.Errorf("sent %d requests, want 1", requests)
 			}
-			if reply.Usage != tc.usage || reply.ExtraCalls != tc.extra {
-				t.Errorf("reply = %+v, want usage %+v and %d extra calls", reply, tc.usage, tc.extra)
+			if reply.Usage != tc.usage {
+				t.Errorf("reply = %+v, want usage %+v", reply, tc.usage)
 			}
 		})
 	}

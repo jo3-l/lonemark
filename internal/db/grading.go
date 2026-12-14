@@ -80,7 +80,7 @@ func (d *DB) gradingState(assignmentKey string) (*AssignmentGradingState, error)
 
 // StartGrading records that grading an assignment has started. It returns an
 // error if grading was already started. As grading goes on, the state is changed
-// with StartLLMCall, AdjustLLMCallCount, SaveProblemResult and SaveProblemError.
+// with StartLLMCall, UncountLLMCall, SaveProblemResult and SaveProblemError.
 func (d *DB) StartGrading(assignmentKey string, st *AssignmentGradingState) error {
 	var submissionID sql.NullInt64 // NULL if nothing was submitted
 	if st.GradedSubmission != nil {
@@ -129,16 +129,11 @@ func (d *DB) StartLLMCall(assignmentKey, problemID string, limit int) (callNumbe
 	return callNumber, nil
 }
 
-// AdjustLLMCallCount adds delta to a problem's count of LLM calls. StartLLMCall
-// counts one call before it's made; if that turns out to be wrong, correct the
-// count afterwards with a delta of -1 if the call was free, or n if the provider
-// made n extra calls.
-func (d *DB) AdjustLLMCallCount(assignmentKey, problemID string, delta int) error {
-	if delta == 0 {
-		return nil
-	}
+// UncountLLMCall decrements the LLM call count for problemID. It's typically used
+// to correct the counter when an LLM call counted by StartLLMCall is rejected.
+func (d *DB) UncountLLMCall(assignmentKey, problemID string) error {
 	return d.updateProblem(assignmentKey, problemID, `UPDATE problem_grading_state
-		SET llm_call_count = llm_call_count + ? WHERE assignment_id = ? AND problem_id = ?`, delta, assignmentKey, problemID)
+		SET llm_call_count = max(0, llm_call_count - 1) WHERE assignment_id = ? AND problem_id = ?`, assignmentKey, problemID)
 }
 
 // LLMCallCount returns how many LLM calls are counted for a problem, whose

@@ -43,6 +43,7 @@ func TestGradingState(t *testing.T) {
 	}
 
 	// Calls are counted up to the limit, and corrected afterwards.
+	check("uncounting a call that wasn't counted", d.UncountLLMCall("c/a", "10"))
 	start := func(limit, want int, wantErr error) {
 		t.Helper()
 		if n, err := d.StartLLMCall("c/a", "10", limit); n != want || !errors.Is(err, wantErr) {
@@ -52,10 +53,8 @@ func TestGradingState(t *testing.T) {
 	start(2, 1, nil)
 	start(2, 2, nil)
 	start(2, 0, ErrLLMCallLimit)
-	p10.LLMCallCount = 2
-	check("ordinary call", d.AdjustLLMCallCount("c/a", "10", 0))
 	p10.LLMCallCount = 1
-	check("free call", d.AdjustLLMCallCount("c/a", "10", -1))
+	check("free call", d.UncountLLMCall("c/a", "10"))
 	count, err := d.LLMCallCount("c/a", "10")
 	if count != 1 || err != nil {
 		t.Errorf("LLMCallCount = %v, %v; want 1", count, err)
@@ -102,7 +101,7 @@ func TestGradingState(t *testing.T) {
 	for what, err := range map[string]error{
 		"result": d.SaveProblemResult("c/a", "9", p2.Result),
 		"error":  d.SaveProblemError("c/a", "9", "bad", false),
-		"count":  d.AdjustLLMCallCount("c/a", "9", 1),
+		"count":  d.UncountLLMCall("c/a", "9"),
 	} {
 		if err == nil {
 			t.Errorf("saved the %s of an unknown problem", what)

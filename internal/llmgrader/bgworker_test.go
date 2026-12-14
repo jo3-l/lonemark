@@ -444,20 +444,3 @@ func TestStopWhileGrading(t *testing.T) {
 		t.Errorf("%d calls, state %+v; want only problem 1 graded", wt.llm.calls, st)
 	}
 }
-
-// Extra calls that the provider made for a request count too.
-func TestExtraCallsCount(t *testing.T) {
-	wt := newAnsweredTest(t, &fakeLLM{})
-	calls := 0
-	wt.NewClient = func(config.GraderConfig) (Client, error) {
-		return clientFunc(func(context.Context, Request) (Reply, error) {
-			calls++
-			return Reply{Text: "not json", ExtraCalls: 1}, nil
-		}), nil
-	}
-	wt.run()
-	// The second request starts below the limit of 3, and takes the count to 4.
-	if ps := wt.state().Problem("1"); calls != 2 || ps.LLMCallCount != 4 || !ps.GaveUp {
-		t.Errorf("%d requests, state %+v", calls, ps)
-	}
-}

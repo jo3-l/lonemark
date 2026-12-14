@@ -12,7 +12,6 @@ import (
 
 	"github.com/anthropics/anthropic-sdk-go"
 	aoption "github.com/anthropics/anthropic-sdk-go/option"
-	"github.com/anthropics/anthropic-sdk-go/shared/constant"
 	"github.com/openai/openai-go/v3"
 	ooption "github.com/openai/openai-go/v3/option"
 	"github.com/openai/openai-go/v3/shared"
@@ -39,9 +38,6 @@ type Request struct {
 type Reply struct {
 	Text  string
 	Usage Usage
-	// ExtraCalls is how many more model calls the provider made to serve the
-	// request, beyond the first (refusal fallbacks).
-	ExtraCalls int
 }
 
 // Usage counts LLM tokens. InputTokens excludes the cached ones.
@@ -50,13 +46,6 @@ type Usage struct {
 	CacheWriteTokens int64 `json:"cache_write_tokens"`
 	CacheReadTokens  int64 `json:"cache_read_tokens"`
 	OutputTokens     int64 `json:"output_tokens"`
-}
-
-func (u *Usage) Add(v Usage) {
-	u.InputTokens += v.InputTokens
-	u.CacheWriteTokens += v.CacheWriteTokens
-	u.CacheReadTokens += v.CacheReadTokens
-	u.OutputTokens += v.OutputTokens
 }
 
 // Client turns a request into the model's reply. One Complete sends one HTTP
@@ -139,40 +128,29 @@ type anthropicClient struct {
 	cfg config.GraderConfig
 }
 
-// Models that accept server-side refusal fallbacks.
-var anthropicFallbackModels = map[string]bool{
-	"claude-fable-5-2": true, "claude-fable-5-1": true, "claude-opus-5-5": true,
-	"claude-opus-5": true, "claude-sonnet-5-5": true,
-}
-
 func (c *anthropicClient) Complete(ctx context.Context, r Request) (Reply, error) {
-	params := anthropic.BetaMessageNewParams{
+	params := anthropic.MessageNewParams{
 		Model:        anthropic.Model(c.cfg.Model),
 		MaxTokens:    int64(c.cfg.MaxTokensPerCall),
-		System:       []anthropic.BetaTextBlockParam{{Text: r.System}},
-		OutputConfig: anthropic.BetaOutputConfigParam{Effort: anthropic.BetaOutputConfigEffort(c.cfg.Effort)},
+		System:       []anthropic.TextBlockParam{{Text: r.System}},
+		OutputConfig: anthropic.OutputConfigParam{Effort: anthropic.OutputConfigEffort(c.cfg.Effort)},
 	}
 	for i, m := range r.Messages {
-		var content []anthropic.BetaContentBlockParamUnion
+		var content []anthropic.ContentBlockParamUnion
 		if i == 0 && r.Context != "" {
 			// Cache everything up to here: the problems of a submission are
 			// graded one after another, so later ones reuse it.
-			content = append(content, anthropic.BetaContentBlockParamUnion{OfText: &anthropic.BetaTextBlockParam{
-				Text: r.Context, CacheControl: anthropic.NewBetaCacheControlEphemeralParam(),
+			content = append(content, anthropic.ContentBlockParamUnion{OfText: &anthropic.TextBlockParam{
+				Text: r.Context, CacheControl: anthropic.NewCacheControlEphemeralParam(),
 			}})
 		}
-		params.Messages = append(params.Messages, anthropic.BetaMessageParam{
-			Role:    anthropic.BetaMessageParamRole(m.Role),
-			Content: append(content, anthropic.NewBetaTextBlock(m.Text)),
+		params.Messages = append(params.Messages, anthropic.MessageParam{
+			Role:    anthropic.MessageParamRole(m.Role),
+			Content: append(content, anthropic.NewTextBlock(m.Text)),
 		})
 	}
-	if anthropicFallbackModels[c.cfg.Model] {
-		// If a safety classifier declines, retry on a fallback model server-side.
-		params.Fallbacks = anthropic.BetaFallbacksParamUnion{OfDefault: constant.ValueOf[constant.Default]()}
-		params.Betas = []anthropic.AnthropicBeta{anthropic.AnthropicBetaServerSideFallback2026_07_01}
-	}
 	var res *http.Response
-	msg, err := c.api.Beta.Messages.New(ctx, params, aoption.WithResponseInto(&res))
+	msg, err := c.api.Messages.New(ctx, params, aoption.WithResponseInto(&res))
 	if err != nil {
 		return Reply{}, requestError(res, err)
 	}
@@ -182,39 +160,21 @@ func (c *anthropicClient) Complete(ctx context.Context, r Request) (Reply, error
 			text.WriteString(b.Text)
 		}
 	}
-	reply := Reply{Text: text.String()}
-	reply.Usage, reply.ExtraCalls = anthropicUsage(msg.Usage)
+	reply := Reply{Text: text.String(), Usage: Usage{
+		InputTokens: msg.Usage.InputTokens, OutputTokens: msg.Usage.OutputTokens,
+		CacheWriteTokens: msg.Usage.CacheCreationInputTokens, CacheReadTokens: msg.Usage.CacheReadInputTokens,
+	}}
 	switch msg.StopReason {
-	case anthropic.BetaStopReasonRefusal:
+	case anthropic.StopReasonRefusal:
 		err := "model declined to grade"
 		if d := msg.StopDetails; d.Category != "" || d.Explanation != "" {
 			err += fmt.Sprintf(" (%s: %s)", d.Category, d.Explanation)
 		}
 		return reply, fmt.Errorf("%w: %s", errFinal, err)
-	case anthropic.BetaStopReasonMaxTokens:
+	case anthropic.StopReasonMaxTokens:
 		return reply, fmt.Errorf("%w: response hit the token limit (%d); raise [grader] max_tokens_per_call", errFinal, c.cfg.MaxTokensPerCall)
 	}
 	return reply, nil
-}
-
-// anthropicUsage totals the usage of a request, and counts the model calls
-// after the first.
-func anthropicUsage(u anthropic.BetaUsage) (total Usage, extraCalls int) {
-	// With fallbacks, the top-level usage covers only the last model tried;
-	// Iterations has all of them.
-	for _, it := range u.Iterations {
-		total.Add(Usage{
-			InputTokens: it.InputTokens, OutputTokens: it.OutputTokens,
-			CacheWriteTokens: it.CacheCreationInputTokens, CacheReadTokens: it.CacheReadInputTokens,
-		})
-	}
-	if len(u.Iterations) > 0 {
-		return total, len(u.Iterations) - 1
-	}
-	return Usage{
-		InputTokens: u.InputTokens, OutputTokens: u.OutputTokens,
-		CacheWriteTokens: u.CacheCreationInputTokens, CacheReadTokens: u.CacheReadInputTokens,
-	}, 0
 }
 
 // openaiClient uses any OpenAI-compatible Chat Completions endpoint.

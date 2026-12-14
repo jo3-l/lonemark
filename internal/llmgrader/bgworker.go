@@ -287,9 +287,8 @@ func (w *Worker) callLLM(ctx context.Context, client Client, assignmentKey, prob
 	reply, err := client.Complete(ctx, req)
 	w.logCall(assignmentKey, problemID, callNumber, reply, err)
 
-	delta := reply.ExtraCalls
 	if errors.Is(err, errRejected) {
-		delta--
+		err = errors.Join(err, w.db.UncountLLMCall(assignmentKey, problemID))
 	}
-	return reply, errors.Join(err, w.db.AdjustLLMCallCount(assignmentKey, problemID, delta))
+	return reply, err
 }
