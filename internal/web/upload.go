@@ -12,7 +12,6 @@ import (
 	"path"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/jo3-l/lonemark/internal/assignmenttypst"
 	"github.com/jo3-l/lonemark/internal/db"
@@ -20,7 +19,7 @@ import (
 )
 
 // downloadTemplate serves the assignment's .typ, or a .zip of it and its
-// figures.
+// figures (if it has at least one).
 func (s *Server) downloadTemplate(w http.ResponseWriter, r *http.Request) {
 	a := s.lookupAssignment(w, r)
 	if a == nil {
@@ -71,11 +70,16 @@ func templateZip(name string, a *db.Assignment, figures map[string][]byte) ([]by
 // maxUploadBytes limits all the files of an upload together.
 const maxUploadBytes = 50 << 20 // 50 MB
 
-// submit accepts an upload if every problem block is intact, it compiles, and
-// the deadline hasn't passed by the time that's checked.
+// submit accepts an upload if it arrives before the deadline, every problem
+// block is intact, and it compiles.
 func (s *Server) submit(w http.ResponseWriter, r *http.Request) {
 	a := s.lookupAssignment(w, r)
 	if a == nil {
+		return
+	}
+	receivedAt := s.Now()
+	if !receivedAt.Before(a.Due) {
+		s.showAssignment(w, r, a, http.StatusUnprocessableEntity, uploadNotice{Err: "Submissions closed at the deadline."})
 		return
 	}
 	figures, err := s.db.AssignmentFiles(a.Key())
@@ -84,15 +88,9 @@ func (s *Server) submit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, maxUploadBytes)
-	up, err := s.checkUpload(r, a, figures, s.Now())
-	// Receiving and compiling the upload takes time. If the deadline passed
-	// meanwhile, grading may have started without this submission.
-	now := s.Now()
-	if err == nil && !now.Before(a.Due) {
-		err = errors.New("The deadline passed before your upload was received and checked, so it wasn't submitted.")
-	}
+	up, err := s.checkUpload(r, a, figures)
 	if err == nil {
-		_, err = s.db.SaveSubmission(a.Key(), up, now)
+		_, err = s.db.SaveSubmission(a.Key(), up, receivedAt)
 	}
 	if err != nil {
 		s.showAssignment(w, r, a, http.StatusUnprocessableEntity, uploadNotice{Err: err.Error()})
@@ -101,12 +99,9 @@ func (s *Server) submit(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, assignmentHref(a)+"?ok#submit", http.StatusSeeOther)
 }
 
-// checkUpload reads and validates an upload. figures are the assignment's, which
-// answers may use. Its errors are shown to the student as they are.
-func (s *Server) checkUpload(r *http.Request, a *db.Assignment, figures map[string][]byte, now time.Time) (*db.SubmissionContent, error) {
-	if !now.Before(a.Due) {
-		return nil, errors.New("Submissions closed at the deadline.")
-	}
+// checkUpload reads and validates an upload. figures are the assignment's,
+// which answers may use.
+func (s *Server) checkUpload(r *http.Request, a *db.Assignment, figures map[string][]byte) (*db.SubmissionContent, error) {
 	err := r.ParseMultipartForm(maxUploadBytes)
 	if tooLarge := (*http.MaxBytesError)(nil); errors.As(err, &tooLarge) {
 		return nil, fmt.Errorf("The files are too large; the limit is %d MB in total.", maxUploadBytes>>20)
@@ -122,7 +117,6 @@ func (s *Server) checkUpload(r *http.Request, a *db.Assignment, figures map[stri
 	if err != nil {
 		return nil, capitalize(err)
 	}
-	// The whole submission must compile (as HTML, like every render).
 	_, err = s.typst.RenderHTML(r.Context(), typst.Job{
 		Source: assignmenttypst.UseHTMLHeader(up.Source),
 		Files:  mergeFiles(figures, up.Files),

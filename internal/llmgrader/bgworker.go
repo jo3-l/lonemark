@@ -20,6 +20,11 @@ import (
 // runInterval is how long the worker waits between runs.
 const runInterval = 10 * time.Minute
 
+// gradingGracePeriod is how long after the deadline grading can start. It
+// leaves time to finish checking and saving uploads that arrived just before
+// the deadline.
+const gradingGracePeriod = 30 * time.Second
+
 // Worker grades assignments in the background, after their deadlines,
 // keeping its state and results in the database.
 type Worker struct {
@@ -84,7 +89,7 @@ func (w *Worker) gradeIfDue(ctx context.Context, assignmentKey string) error {
 	if err != nil {
 		return err
 	}
-	if assignment == nil || w.Now().Before(assignment.Due) {
+	if assignment == nil || w.Now().Before(assignment.Due.Add(gradingGracePeriod)) {
 		return nil
 	}
 	state, err := w.db.GradingState(assignmentKey)

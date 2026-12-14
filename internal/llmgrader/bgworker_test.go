@@ -43,7 +43,7 @@ var due = time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
 func problem(id string) db.Problem { return db.Problem{ID: id, Points: 5, Statement: "Prove it."} }
 
 // workerTest is a worker with a real database and one assignment, c/a1, that
-// is due at due, at which time the clock starts.
+// is due at due. The clock starts when it can first be graded.
 type workerTest struct {
 	*Worker
 	t   *testing.T
@@ -55,7 +55,7 @@ type workerTest struct {
 // newWorkerTest makes an assignment with the given problems.
 func newWorkerTest(t *testing.T, llm *fakeLLM, problems ...db.Problem) *workerTest {
 	wt := &workerTest{
-		t: t, llm: llm, now: due,
+		t: t, llm: llm, now: due.Add(gradingGracePeriod),
 		cfg: &config.Config{Grader: config.GraderConfig{DefaultPrompt: "Grade.", MaxCallsPerProblem: 3}},
 	}
 	dbPath := filepath.Join(t.TempDir(), "lonemark.db")
@@ -148,15 +148,15 @@ func TestGrade(t *testing.T) {
 	g.submit("#solution[]", due.Add(-time.Hour))
 	latest := g.submit("#solution[ My proof. ]", due.Add(-time.Minute))
 
-	// Before the deadline: grading doesn't start.
-	g.now = due.Add(-time.Minute)
+	// During the grace period: grading doesn't start.
+	g.now = due.Add(gradingGracePeriod - time.Second)
 	g.run()
 	if st := g.state(); st != nil {
 		t.Fatalf("grading started early: %+v", st)
 	}
 
 	// The LLM fails: a partial result is kept.
-	g.now = due.Add(time.Minute)
+	g.now = due.Add(gradingGracePeriod)
 	g.run()
 	st := g.state()
 	if st == nil || st.GradedSubmission == nil || st.GradedSubmission.ID != latest.ID || st.Complete() || st.Problem("1").Result != nil || st.Problem("2").Result == nil {

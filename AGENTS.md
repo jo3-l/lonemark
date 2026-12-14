@@ -56,7 +56,7 @@ internal/
   llmgrader/     grading with an LLM: one answer (prompt, model call via the
                  official Anthropic and OpenAI SDKs, feedback validation), the
                  call log, and the background worker (bgworker.go) that grades
-                 assignments at their deadlines
+                 assignments after their deadlines
   web/           pages: each handler reads, derives its view with pure functions
                  (e.g. progressOf), and renders. answer_annotations.go
                  highlights the passages comments refer to. The admin pages are

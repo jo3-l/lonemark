@@ -135,6 +135,7 @@ func TestEditedAfterSubmitting(t *testing.T) {
 
 	cfg := &config.Config{Grader: config.GraderConfig{Provider: "fake", DefaultPrompt: "Grade.", MaxCallsPerProblem: 3}}
 	g := llmgrader.NewWorker(site.db, cfg, site.log, io.Discard)
+	site.now = testDue.Add(time.Hour)
 	g.Now = site.Now
 	g.GradeDueAssignments(context.Background())
 	site.expect("returned", append(has, "Fake grader", "3.5/4", "88%", `class="sb part"`), hasNot)
@@ -148,25 +149,30 @@ func TestNothingSubmitted(t *testing.T) {
 	site.expect("closed", []string{"nothing submitted", "No answer submitted", "0%", `class="sb zero"`}, nil)
 }
 
-// An upload isn't saved if the deadline passes while it's being checked.
+// An upload counts if it arrives before the deadline, even if the deadline
+// passes while it's being checked.
 func TestSubmitAcrossDeadline(t *testing.T) {
 	t.Parallel()
 	site := newTestSite(t)
-	site.now = testDue.Add(-time.Second)
+	receivedAt := testDue.Add(-time.Second)
+	site.now = receivedAt
 	site.Now = func() time.Time {
 		defer func() { site.now = testDue.Add(time.Second) }()
 		return site.now
 	}
+	if w := site.submit("Just in time."); w.Code != http.StatusSeeOther {
+		t.Errorf("before the deadline: status %d: %s", w.Code, w.Body)
+	}
 	w := site.submit("Too late.")
-	if w.Code != http.StatusUnprocessableEntity || !strings.Contains(w.Body.String(), "The deadline passed before") {
-		t.Errorf("status %d: %s", w.Code, w.Body)
+	if w.Code != http.StatusUnprocessableEntity || !strings.Contains(w.Body.String(), "Submissions closed") {
+		t.Errorf("after the deadline: status %d: %s", w.Code, w.Body)
 	}
 	latest, err := site.db.LatestSubmission("c/a")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if latest != nil {
-		t.Errorf("saved %+v", latest)
+	if latest == nil || !latest.SubmittedAt.Equal(receivedAt) {
+		t.Errorf("latest submission = %+v, want the one received at %v", latest, receivedAt)
 	}
 }
 
