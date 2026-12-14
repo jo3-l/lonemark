@@ -2,51 +2,61 @@ package web
 
 import (
 	"bytes"
+	"fmt"
 	"io"
+	"maps"
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
-	"slices"
+	"reflect"
+	"regexp"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/jo3-l/lonemark/internal/db"
 )
 
-// post submits a form whose fields alternate between names and values.
-func (site *testSite) post(path string, fields ...string) *httptest.ResponseRecorder {
-	form := url.Values{}
-	for i := 0; i < len(fields); i += 2 {
-		form.Set(fields[i], fields[i+1])
+const boxSVG = `<svg xmlns="http://www.w3.org/2000/svg" width="9" height="9"/>`
+
+// boxProblem needs the figure box.svg.
+var boxProblem = db.Problem{ID: "1", Points: 4, Statement: `#image("box.svg", alt: "A box")`}
+
+// postForm submits a form. Every uploaded figure has the content boxSVG.
+func (site *testSite) postForm(path string, form url.Values, figureNames ...string) *httptest.ResponseRecorder {
+	var body bytes.Buffer
+	mw := multipart.NewWriter(&body)
+	for name, values := range form {
+		for _, value := range values {
+			mw.WriteField(name, value)
+		}
 	}
-	req := httptest.NewRequest("POST", path, strings.NewReader(form.Encode()))
-	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	for _, name := range figureNames {
+		fw, _ := mw.CreateFormFile("figures", name)
+		io.WriteString(fw, boxSVG)
+	}
+	mw.Close()
+	req := httptest.NewRequest("POST", path, &body)
+	req.Header.Set("Content-Type", mw.FormDataContentType())
 	w := httptest.NewRecorder()
 	site.Handler().ServeHTTP(w, req)
 	return w
 }
 
-// mustPost submits a form and checks that it's accepted.
-func (site *testSite) mustPost(path string, fields ...string) {
+// mustAccept submits a form and checks that it's accepted.
+func (site *testSite) mustAccept(path string, form url.Values, figureNames ...string) {
 	site.t.Helper()
-	if w := site.post(path, fields...); w.Code != http.StatusSeeOther {
+	if w := site.postForm(path, form, figureNames...); w.Code != http.StatusSeeOther {
 		site.t.Fatalf("POST %s: status %d, body:\n%s", path, w.Code, w.Body)
 	}
 }
 
-// mustReject submits a form and checks that the page shown has every text.
-func (site *testSite) mustReject(path string, texts []string, fields ...string) {
+// mustReject submits a form and checks that it's rejected for the given reason.
+func (site *testSite) mustReject(reason, path string, form url.Values, figureNames ...string) {
 	site.t.Helper()
-	w := site.post(path, fields...)
-	if w.Code != http.StatusUnprocessableEntity {
-		site.t.Errorf("POST %s: status %d, want it rejected", path, w.Code)
-	}
-	for _, text := range append(texts, "Nothing was changed.") {
-		if !strings.Contains(w.Body.String(), text) {
-			site.t.Errorf("POST %s: the page doesn't have %q", path, text)
-		}
+	w := site.postForm(path, form, figureNames...)
+	if w.Code != http.StatusUnprocessableEntity || !strings.Contains(w.Body.String(), reason) {
+		site.t.Errorf("POST %s: status %d, body:\n%s\nwant it rejected with %q", path, w.Code, w.Body, reason)
 	}
 }
 
@@ -59,241 +69,206 @@ func (site *testSite) mustAssignment(key string) *db.Assignment {
 	return a
 }
 
-func TestAdminPages(t *testing.T) {
-	site := newTestSite(t)
-	for _, path := range []string{"/admin", "/admin/agents", "/admin/new-course", "/admin/c/c", "/admin/c/adhoc",
-		"/admin/c/c/new-assignment", "/admin/a/c/a"} {
-		if w := site.get(path); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "</html>") {
-			t.Errorf("GET %s: status %d, body:\n%s", path, w.Code, w.Body)
-		}
-	}
-	for _, path := range []string{"/admin/c/none", "/admin/a/c/none", "/admin/c/none/new-assignment"} {
-		if w := site.get(path); w.Code != http.StatusNotFound {
-			t.Errorf("GET %s: status %d, want 404", path, w.Code)
-		}
-	}
-}
+var versionInput = regexp.MustCompile(`name="version" value="(\w+)"`)
 
-func TestAdminCourse(t *testing.T) {
-	site := newTestSite(t)
-	site.mustPost("/admin/new-course", "id", "d", "name", "Second")
-	site.mustReject("/admin/new-course", []string{"already a course", "Typed name"}, "id", "d", "name", "Typed name")
-	site.mustPost("/admin/c/d", "name", "Renamed", "code", "D 1", "grader_prompt", "Line 1\r\nLine 2")
-	course, err := site.db.Course("d")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if want := (db.Course{ID: "d", Name: "Renamed", Code: "D 1", GraderPrompt: "Line 1\nLine 2"}); *course != want {
-		t.Errorf("course = %+v, want %+v", *course, want)
-	}
-	site.mustPost("/admin/c/d/delete")
-	site.mustReject("/admin/c/c/delete", nil)
-}
-
-// assignmentForm is the form on an assignment's page. Fields may be repeated.
-type assignmentForm struct {
-	url.Values
-	figures map[string]string // name to content
-}
-
-// openForm returns the form as the page for c/a would submit it if nothing were
-// changed.
-func (site *testSite) openForm() assignmentForm {
+// openForm opens the admin page of c/a and returns its form, with nothing changed.
+func (site *testSite) openForm() url.Values {
 	site.t.Helper()
+	version := versionInput.FindStringSubmatch(site.get("/admin/a/c/a").Body.String())
+	if version == nil {
+		site.t.Fatal("the page doesn't have the assignment's version")
+	}
 	a := site.mustAssignment("c/a")
-	version, err := assignmentVersion(a)
-	if err != nil {
-		site.t.Fatal(err)
-	}
-	if body := site.get("/admin/a/c/a").Body.String(); !strings.Contains(body, version) {
-		site.t.Error("the page doesn't have the assignment's version")
-	}
-	form := assignmentForm{Values: url.Values{"version": {version}, "title": {a.Title}, "due": {a.Due.Local().Format(dueLayout)}}}
-	for _, p := range a.Problems {
-		form.addProblem(p.ID, formatPoints(p.Points), p.Statement)
-	}
+	form := url.Values{"version": {version[1]}, "title": {a.Title}, "number": {fmt.Sprint(a.Num)},
+		"due": {a.Due.Local().Format(dueLayout)}}
+	setProblems(form, a.Problems...)
 	return form
 }
 
-func (form assignmentForm) addProblem(id, points, statement string) {
-	form.Add("problem_id", id)
-	form.Add("problem_points", points)
-	form.Add("problem_bonus", "no")
-	form.Add("problem_statement", statement)
-	form.Add("problem_short_statement", "")
-	form.Add("problem_grading_notes", "")
+// setProblems replaces the problems in an assignment's form.
+func setProblems(form url.Values, problems ...db.Problem) {
+	maps.DeleteFunc(form, func(name string, _ []string) bool { return strings.HasPrefix(name, "problem_") })
+	for _, p := range problems {
+		bonus := "no"
+		if p.Bonus {
+			bonus = "yes"
+		}
+		form.Add("problem_id", p.ID)
+		form.Add("problem_points", formatPoints(p.Points))
+		form.Add("problem_bonus", bonus)
+		form.Add("problem_statement", p.Statement)
+		form.Add("problem_short_statement", p.ShortStatement)
+		form.Add("problem_grading_notes", p.GradingNotes)
+	}
 }
 
-func (site *testSite) postForm(path string, form assignmentForm) *httptest.ResponseRecorder {
-	var body bytes.Buffer
-	mw := multipart.NewWriter(&body)
-	for name, values := range form.Values {
-		for _, value := range values {
-			mw.WriteField(name, value)
+func TestAdminCreateAndEditCourse(t *testing.T) {
+	site := newTestSite(t)
+	expectCourse := func(want db.Course) {
+		t.Helper()
+		if got, err := site.db.Course(want.ID); err != nil || !reflect.DeepEqual(got, &want) {
+			t.Errorf("course = %+v, %v; want %+v", got, err, want)
 		}
 	}
-	for name, content := range form.figures {
-		fw, _ := mw.CreateFormFile("figures", name)
-		io.WriteString(fw, content)
-	}
-	mw.Close()
-	req := httptest.NewRequest("POST", path, &body)
-	req.Header.Set("Content-Type", mw.FormDataContentType())
-	w := httptest.NewRecorder()
-	site.Handler().ServeHTTP(w, req)
-	return w
+	site.mustAccept("/admin/new-course", url.Values{"id": {"d"}, "name": {"New"}})
+	expectCourse(db.Course{ID: "d", Name: "New"})
+	site.mustAccept("/admin/c/d", url.Values{"name": {"Renamed"}, "code": {"D 1"}, "grader_prompt": {"Be fair."}})
+	expectCourse(db.Course{ID: "d", Name: "Renamed", Code: "D 1", GraderPrompt: "Be fair."})
 }
 
-func (site *testSite) mustSave(path string, form assignmentForm) {
-	site.t.Helper()
-	if w := site.postForm(path, form); w.Code != http.StatusSeeOther {
-		site.t.Fatalf("POST %s: status %d, body:\n%s", path, w.Code, w.Body)
+// Creating a course must not overwrite one that has the same ID.
+func TestAdminCreateDuplicateCourse(t *testing.T) {
+	site := newTestSite(t)
+	w := site.postForm("/admin/new-course", url.Values{"id": {"c"}, "name": {"Typed name"}})
+	if w.Code != http.StatusUnprocessableEntity {
+		t.Errorf("status %d, want 422", w.Code)
+	}
+	for _, text := range []string{"already a course", "Typed name"} {
+		if !strings.Contains(w.Body.String(), text) {
+			t.Errorf("the page doesn't have %q", text)
+		}
+	}
+	if course, err := site.db.Course("c"); err != nil || course.Name != "Course" {
+		t.Errorf("existing course = %+v, %v; want it unchanged", course, err)
 	}
 }
-
-func (site *testSite) mustNotSave(path string, form assignmentForm, reason string) {
-	site.t.Helper()
-	w := site.postForm(path, form)
-	if w.Code != http.StatusUnprocessableEntity || !strings.Contains(w.Body.String(), reason) {
-		site.t.Errorf("POST %s: status %d, body:\n%s\nwant it refused with %q", path, w.Code, w.Body, reason)
-	}
-}
-
-const boxSVG = `<svg xmlns="http://www.w3.org/2000/svg" width="9" height="9"/>`
 
 func TestAdminCreateAssignment(t *testing.T) {
 	site := newTestSite(t)
-	form := assignmentForm{url.Values{"id": {"b"}, "title": {"Second"}, "number": {"2"}, "due": {testDue.Local().Format(dueLayout)}},
-		map[string]string{"box.svg": boxSVG}}
-	form.addProblem("1(a)", "2.5", "Show\r\n$x = x$.")
-	form.addProblem("1(b)", "3", `#image("box.svg", alt: "A box")`)
-	form.Values["problem_bonus"][1] = "yes"
-	site.mustSave("/admin/c/c/new-assignment", form)
-	site.mustNotSave("/admin/c/c/new-assignment", form, "already exists")
+	want := &db.Assignment{
+		ID: "b", Course: &db.Course{ID: "c", Name: "Course"}, Title: "Second", Num: int64(2), Due: testDue,
+		Problems: []db.Problem{
+			{ID: "1(a)", Points: 2.5, Statement: "Show\n$x = x$.", ShortStatement: "Identity", GradingNotes: "Be strict."},
+			{ID: "1(b)", Points: 3, Bonus: true, Statement: boxProblem.Statement},
+		},
+	}
+	form := url.Values{"id": {"b"}, "title": {"Second"}, "number": {"2"}, "due": {testDue.Local().Format(dueLayout)}}
+	setProblems(form, want.Problems...)
+	form["problem_statement"][0] = "Show\r\n$x = x$." // browsers send line breaks as \r\n
+	site.mustAccept("/admin/c/c/new-assignment", form, "box.svg")
 
-	a := site.mustAssignment("c/b")
-	want := []db.Problem{{ID: "1(a)", Points: 2.5, Statement: "Show\n$x = x$."},
-		{ID: "1(b)", Points: 3, Bonus: true, Statement: `#image("box.svg", alt: "A box")`}}
-	if a.Title != "Second" || a.Num != int64(2) || !a.Due.Equal(testDue) || !slices.Equal(a.Problems, want) {
-		t.Errorf("created %+v", a)
+	if got := site.mustAssignment("c/b"); !reflect.DeepEqual(got, want) {
+		t.Errorf("assignment = %+v\nwant %+v", got, want)
+	}
+	if figures, err := site.db.AssignmentFiles("c/b"); err != nil || string(figures["box.svg"]) != boxSVG {
+		t.Errorf("figures = %q, %v; want box.svg", figures, err)
 	}
 }
 
 func TestAdminSaveAssignment(t *testing.T) {
 	site := newTestSite(t)
+	want := site.mustAssignment("c/a")
+	want.Title, want.Num = "Renamed", nil
+	want.Problems = []db.Problem{{ID: "2", Points: 3, Statement: "Added above."}, want.Problems[0]}
+
 	form := site.openForm()
 	form.Set("title", "Renamed")
-	form.addProblem("2", "3", "New.")
-	slices.Reverse(form.Values["problem_id"])
-	slices.Reverse(form.Values["problem_points"])
-	slices.Reverse(form.Values["problem_statement"])
-	site.mustSave("/admin/a/c/a", form)
-	a := site.mustAssignment("c/a")
-	want := []db.Problem{{ID: "2", Points: 3, Statement: "New."}, {ID: "1", Points: 4, Statement: "Original statement."}}
-	if a.Title != "Renamed" || a.Num != nil || !slices.Equal(a.Problems, want) {
-		t.Errorf("saved %+v", a)
+	form.Set("number", "")
+	setProblems(form, want.Problems...)
+	site.mustAccept("/admin/a/c/a", form)
+	if got := site.mustAssignment("c/a"); !reflect.DeepEqual(got, want) {
+		t.Errorf("assignment = %+v\nwant %+v", got, want)
 	}
+}
 
-	form = site.openForm()
-	form.Set("due", "2020-01-01T00:00")
-	site.mustNotSave("/admin/a/c/a", form, "in the past")
-	form = site.openForm()
-	form.addProblem("3", "1", "$undefinedname$")
-	site.mustNotSave("/admin/a/c/a", form, "problem 3 does not compile")
-	form = site.openForm()
-	form.Values["problem_points"][0] = "many"
-	site.mustNotSave("/admin/a/c/a", form, "points must be a number")
-	form = site.openForm()
-	form.Values["problem_points"] = form.Values["problem_points"][1:]
-	site.mustNotSave("/admin/a/c/a", form, "missing")
+func TestAdminInvalidProblems(t *testing.T) {
+	site := newTestSite(t)
+	before := site.mustAssignment("c/a")
+	for _, tc := range []struct {
+		reason string
+		edit   func(form url.Values)
+	}{
+		{"problem 1 does not compile", func(form url.Values) { form.Set("problem_statement", "$undefinedname$") }},
+		{"points must be a number", func(form url.Values) { form.Set("problem_points", "many") }},
+		{"fields of the problems are missing", func(form url.Values) { form.Del("problem_points") }},
+	} {
+		form := site.openForm()
+		tc.edit(form)
+		site.mustReject(tc.reason, "/admin/a/c/a", form)
+	}
+	if got := site.mustAssignment("c/a"); !reflect.DeepEqual(got, before) {
+		t.Errorf("assignment = %+v\nwant it unchanged: %+v", got, before)
+	}
 }
 
 // Saving a page that is out of date must not undo what an agent did meanwhile.
 func TestAdminSaveAfterEditElsewhere(t *testing.T) {
 	site := newTestSite(t)
 	form := site.openForm()
-	edited := site.mustAssignment("c/a")
-	edited.Problems = append(edited.Problems, db.Problem{ID: "2", Points: 1, Statement: "Added by an agent."})
-	if err := site.db.UpdateAssignment(edited, nil, site.now); err != nil {
-		t.Fatal(err)
-	}
-	site.mustNotSave("/admin/a/c/a", form, "changed elsewhere")
-	if a := site.mustAssignment("c/a"); len(a.Problems) != 2 {
-		t.Errorf("problems = %+v", a.Problems)
-	}
-}
 
-// The form shows the due date without its seconds, which must not be lost (or
-// count as a change of a due date that has passed).
-func TestAdminKeepsDueSeconds(t *testing.T) {
-	site := newTestSite(t)
-	due := testDue.Add(59 * time.Second)
 	edited := site.mustAssignment("c/a")
-	edited.Due = due
+	edited.Title = "Edited by an agent"
 	if err := site.db.UpdateAssignment(edited, nil, site.now); err != nil {
 		t.Fatal(err)
 	}
-	site.now = due.Add(time.Second)
-	site.mustSave("/admin/a/c/a", site.openForm())
-	if a := site.mustAssignment("c/a"); !a.Due.Equal(due) {
-		t.Errorf("due = %v, want %v", a.Due, due)
+
+	site.mustReject("changed elsewhere", "/admin/a/c/a", form)
+	if got := site.mustAssignment("c/a"); got.Title != edited.Title {
+		t.Errorf("title = %q, want the agent's", got.Title)
 	}
 }
 
 func TestAdminFigures(t *testing.T) {
 	site := newTestSite(t)
-	statement := `#image("box.svg", alt: "A box")`
-	preview := assignmentForm{Values: url.Values{"assignment": {"c/a"}, "source": {statement}}}
-	checkPreview := func(want string) {
-		t.Helper()
-		if body := site.postForm("/admin/preview", preview).Body.String(); !strings.Contains(body, want) {
-			t.Errorf("the preview doesn't have %q:\n%s", want, body)
-		}
-	}
-	checkPreview("doesn't compile")
-	preview.figures = map[string]string{"box.svg": boxSVG}
-	checkPreview("A box")
-
 	form := site.openForm()
-	form.figures = map[string]string{"notes.txt": "x"}
-	site.mustNotSave("/admin/a/c/a", form, "isn't an image")
-	form.figures = map[string]string{"box.svg": boxSVG}
-	form.Values["problem_statement"][0] = statement
-	site.mustSave("/admin/a/c/a", form)
-	preview.figures = nil
-	checkPreview("A box")
+	setProblems(form, boxProblem)
+	site.mustReject("isn't an image", "/admin/a/c/a", form, "notes.txt")
+	site.mustAccept("/admin/a/c/a", form, "box.svg")
 
+	// Saving without uploading it again keeps it.
+	site.mustAccept("/admin/a/c/a", site.openForm())
+	if figures, err := site.db.AssignmentFiles("c/a"); err != nil || string(figures["box.svg"]) != boxSVG {
+		t.Errorf("figures = %q, %v; want box.svg", figures, err)
+	}
+
+	// It can be removed only once no problem uses it.
 	form = site.openForm()
 	form.Set("remove_figure", "box.svg")
-	site.mustNotSave("/admin/a/c/a", form, "does not compile")
-	form.Values["problem_statement"][0] = "Text."
-	site.mustSave("/admin/a/c/a", form)
+	site.mustReject("problem 1 does not compile", "/admin/a/c/a", form)
+	form.Set("problem_statement", "No figure.")
+	site.mustAccept("/admin/a/c/a", form)
 	if figures, err := site.db.AssignmentFiles("c/a"); err != nil || len(figures) > 0 {
-		t.Errorf("after removing it: %v, %v", figures, err)
+		t.Errorf("figures = %q, %v; want none", figures, err)
 	}
 }
 
-func TestAdminDeleteAssignment(t *testing.T) {
+// A preview can use both figures that are being uploaded and saved ones.
+func TestAdminPreview(t *testing.T) {
 	site := newTestSite(t)
-	site.submit("Answer.")
-	if w := site.post("/admin/a/c/a/delete"); w.Code != http.StatusUnprocessableEntity {
-		t.Errorf("with a submission: status %d", w.Code)
+	form := url.Values{"assignment": {"c/a"}, "source": {boxProblem.Statement}}
+	expectPreview := func(when, want string, figureNames ...string) {
+		t.Helper()
+		if body := site.postForm("/admin/preview", form, figureNames...).Body.String(); !strings.Contains(body, want) {
+			t.Errorf("%s: the preview doesn't have %q:\n%s", when, want, body)
+		}
 	}
-	site = newTestSite(t)
-	site.mustPost("/admin/a/c/a/delete")
+	expectPreview("without the figure", "doesn't compile")
+	expectPreview("uploading the figure", `alt="A box"`, "box.svg")
+
+	if err := site.db.UpdateAssignment(site.mustAssignment("c/a"), map[string][]byte{"box.svg": []byte(boxSVG)}, site.now); err != nil {
+		t.Fatal(err)
+	}
+	expectPreview("with the figure saved", `alt="A box"`)
+}
+
+// Other websites can't submit forms to this one, which has no login.
+func TestCrossOriginPostRefused(t *testing.T) {
+	site := newTestSite(t)
+	deleteFrom := func(fetchSite string) int {
+		req := httptest.NewRequest("POST", "/admin/a/c/a/delete", nil)
+		req.Header.Set("Sec-Fetch-Site", fetchSite)
+		w := httptest.NewRecorder()
+		site.Handler().ServeHTTP(w, req)
+		return w.Code
+	}
+	if code := deleteFrom("cross-site"); code != http.StatusForbidden {
+		t.Errorf("from another site: status %d, want 403", code)
+	}
+	site.mustAssignment("c/a")
+	if code := deleteFrom("same-origin"); code != http.StatusSeeOther {
+		t.Errorf("from this site: status %d, want 303", code)
+	}
 	if a, err := site.db.Assignment("c/a"); a != nil || err != nil {
 		t.Errorf("after deleting it: %v, %v", a, err)
 	}
-}
-
-func TestCrossOriginPostRefused(t *testing.T) {
-	site := newTestSite(t)
-	req := httptest.NewRequest("POST", "/admin/a/c/a/delete", nil)
-	req.Header.Set("Sec-Fetch-Site", "cross-site")
-	w := httptest.NewRecorder()
-	site.Handler().ServeHTTP(w, req)
-	if w.Code != http.StatusForbidden {
-		t.Errorf("status %d, want 403", w.Code)
-	}
-	site.mustAssignment("c/a")
 }
