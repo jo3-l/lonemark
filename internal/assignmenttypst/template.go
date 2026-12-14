@@ -44,14 +44,6 @@ func headerLine(a *db.Assignment) string {
 	return "#show: assignment.with(" + strings.Join(args, ", ") + ")"
 }
 
-// isHeaderLine reports whether line is a headerLine, of any assignment.
-// It's used by HTML export to replace the show rule with a HTML-specific one.
-func isHeaderLine(line string) bool {
-	line = strings.TrimSpace(line)
-	return line == "#show: assignment" ||
-		strings.HasPrefix(line, "#show: assignment.with(") && strings.HasSuffix(line, ")")
-}
-
 // problemBlock is the "#problem[label][statement]" block that states p in the
 // template.
 func problemBlock(p db.Problem) string {

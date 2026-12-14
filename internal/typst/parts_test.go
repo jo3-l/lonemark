@@ -9,3 +9,10 @@ func TestSplitParts(t *testing.T) {
 		t.Errorf("got %q %v", parts, ok)
 	}
 }
+
+func TestSplitPartsNested(t *testing.T) {
+	body := `<div class="lm-part"><div>a</div><div class="lm-part"><p>b</p></div></div>`
+	if parts, ok := splitParts(body, 2); ok {
+		t.Errorf("got %q for nested parts", parts)
+	}
+}

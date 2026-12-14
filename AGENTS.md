@@ -49,10 +49,12 @@ internal/
   assignmenttypst/
                  assignments in Typst: generating the template that students
                  fill in, and cutting a filled-in copy back into answers
-                 (template.go); HTML export, which swaps the template's paged
-                 layout for assignment-template-html.typ, and checking that an
-                 assignment compiles (html.go); highlighting the quotes in an
-                 answer that comments refer to (highlights.go); and
+                 (template.go); HTML export, which serves
+                 assignment-template-html.typ in place of typst-common's
+                 assignment-template.typ, rendering snippets such as problem
+                 statements, and checking that an assignment compiles
+                 (html.go); highlighting the quotes in an answer that comments
+                 refer to (highlights.go); and
                  typst-common/, the built-in copy of typst-common, less what
                  assignments don't use
   llmgrader/     grading with an LLM: one answer (prompt, model call via the

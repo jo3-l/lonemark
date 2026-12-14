@@ -15,8 +15,8 @@ import (
 	"github.com/jo3-l/lonemark/internal/typst"
 )
 
-// HTMLHeader replaces the template's paged layout (headerLine) for HTML export.
-const HTMLHeader = `#import "assignment-template-html.typ": *; #show: lm-rules` // one line so Typst's line numbers match the user's file
+// htmlHeader begins a document made of snippets (see RenderSnippets).
+const htmlHeader = importLine + "; #show: assignment"
 
 //go:embed assignment-template-html.typ
 var assignmentTemplateHTML []byte
@@ -27,9 +27,10 @@ var assignmentTemplateHTML []byte
 //go:embed typst-common
 var builtinTypstCommon embed.FS
 
-// NewRenderer returns a renderer whose documents can import typst-common and
-// assignment-template-html.typ. If typstCommonDir is nonempty, it is used instead
-// of the built-in typst-common contents.
+// NewRenderer returns a renderer whose documents can import typst-common, with the
+// paged assignment template replaced with one suitable for HTML rendering. If
+// typstCommonDir is nonempty, it is used instead of the built-in typst-common
+// contents.
 func NewRenderer(typstBin, cacheDir, typstCommonDir string) (*typst.Renderer, error) {
 	typstCommon, err := fs.Sub(builtinTypstCommon, "typst-common")
 	if err != nil {
@@ -42,10 +43,13 @@ func NewRenderer(typstBin, cacheDir, typstCommonDir string) (*typst.Renderer, er
 	if err != nil {
 		return nil, fmt.Errorf("reading typst-common: %w", err)
 	}
-	files := map[string][]byte{"assignment-template-html.typ": assignmentTemplateHTML}
+	files := map[string][]byte{}
 	for name, b := range commonFiles {
 		files["typst-common/"+name] = b
 	}
+	// The HTML version imports the original under its new name.
+	files["typst-common/assignment-template-paged.typ"] = files["typst-common/assignment-template.typ"]
+	files["typst-common/assignment-template.typ"] = assignmentTemplateHTML
 	return typst.NewRenderer(typstBin, cacheDir, files)
 }
 
@@ -75,23 +79,10 @@ func readTree(fsys fs.FS) (map[string][]byte, error) {
 	return files, err
 }
 
-// UseHTMLHeader replaces the header line of src with HTMLHeader. If no existing
-// header line is found, HTMLHeader is inserted after the first line (the template
-// import) instead.
-func UseHTMLHeader(src string) string {
-	src = strings.TrimPrefix(src, "\ufeff") // only valid at the very start
-	lines := strings.Split(src, "\n")
-	for i, l := range lines {
-		if isHeaderLine(l) {
-			lines[i] = HTMLHeader
-			return strings.Join(lines, "\n")
-		}
-	}
-	if strings.HasPrefix(lines[0], "#import") {
-		lines[0] += "\n" + HTMLHeader
-		return strings.Join(lines, "\n")
-	}
-	return HTMLHeader + "\n" + src
+// RenderSnippets renders pieces of Typst that aren't part of a filled-in template,
+// such as problem statements and feedback. They may use the images in files.
+func RenderSnippets(ctx context.Context, r *typst.Renderer, snippets []string, files map[string][]byte) []typst.RenderedPart {
+	return r.RenderHTMLParts(ctx, htmlHeader, snippets, files)
 }
 
 // CheckCompiles compiles a's statements, short texts and template to HTML, and
@@ -105,12 +96,12 @@ func CheckCompiles(ctx context.Context, r *typst.Renderer, a *db.Assignment, fig
 		}
 	}
 	for _, p := range a.Problems {
-		check("problem "+p.ID, HTMLHeader+"\n\n"+p.Statement+"\n")
+		check("problem "+p.ID, htmlHeader+"\n\n"+p.Statement+"\n")
 		if p.ShortStatement != "" {
-			check("problem "+p.ID+": short", HTMLHeader+"\n\n"+p.ShortStatement+"\n")
+			check("problem "+p.ID+": short", htmlHeader+"\n\n"+p.ShortStatement+"\n")
 		}
 	}
-	check("the generated template", UseHTMLHeader(Template(a)))
+	check("the generated template", Template(a))
 	return errs
 }
 

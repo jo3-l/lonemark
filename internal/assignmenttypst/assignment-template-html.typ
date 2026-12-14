@@ -1,10 +1,11 @@
 // The HTML version of typst-common's assignment-template.typ: the same
 // functions, with the paged-only ones replaced, and lm-mark for highlighting
-// the quotes that grader comments refer to. It is written next to every
-// compiled document (see NewRenderer in html.go).
-#import "typst-common/assignment-template.typ": *
-#import "typst-common/proof-env.typ": proof-has-qed-stack
-#import "typst-common/base-style.typ": only-number-labelled-equations
+// the quotes that grader comments refer to. Compiled documents see it as
+// typst-common/assignment-template.typ, and the original as
+// typst-common/assignment-template-paged.typ (see NewRenderer in html.go).
+#import "assignment-template-paged.typ": *
+#import "proof-env.typ": proof-has-qed-stack
+#import "base-style.typ": only-number-labelled-equations
 
 #let lm-qed() = {
   html.elem("span", attrs: (class: "qed"), sym.square.stroked)
@@ -25,8 +26,11 @@
   })
 }
 #let solution(body, include-qed: true) = proof("Solution", body, include-qed: include-qed)
+// Highlights body, the quote that comment n refers to. ApplyHighlights inserts calls
+// to it, and IntactHighlights finds the <mark> tags (both in highlights.go), so keep
+// the tag's form in sync with the regexp there.
 #let lm-mark(n, body) = html.elem("mark", attrs: (data-c: str(n)), [#body#html.elem("sup", str(n))])
-#let lm-rules(doc) = {
+#let assignment(doc, ..args) = {
   show: proof-env-rules
   // as in the paged layout, so that references to equations compile
   show: only-number-labelled-equations.with(ignored-labels: (qedhere,))

@@ -4,7 +4,9 @@ import (
 	"cmp"
 	"context"
 	"fmt"
+	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/jo3-l/lonemark/internal/typst"
@@ -20,31 +22,26 @@ type Highlight struct {
 }
 
 // ApplyHighlights searches for each highlight's quote in src and wraps it in
-// #lm-mark(N)[...], doing its best to skip quotes that cannot be safely
-// wrapped. It returns the highlighted source and the numbers of the highlights
-// applied in ascending order.
+// #lm-mark(N)[...], skipping quotes that are not unique or that overlap an
+// earlier one. It returns the highlighted source and the numbers of the
+// highlights applied in ascending order. The result may not compile or may render
+// wrongly, depending on where the quotes are; see IntactHighlights.
 func ApplyHighlights(src string, highlights []Highlight) (string, []int) {
 	type mark struct {
 		span
 		n int
 	}
 	var marks []mark
-	rawTexts := rawSpans(src)
 	for _, h := range highlights {
 		if strings.TrimSpace(h.Quote) == "" || strings.Count(src, h.Quote) != 1 {
 			continue
 		}
 		start := strings.Index(src, h.Quote)
 		quote := span{start, start + len(h.Quote)}
-
-		// Don't insert markup inside raw text.
-		cutsRawText := slices.ContainsFunc(rawTexts, func(raw span) bool {
-			return raw.contains(quote.start) || raw.contains(quote.end)
-		})
 		overlapsEarlier := slices.ContainsFunc(marks, func(m mark) bool {
 			return quote.overlaps(m.span)
 		})
-		if cutsRawText || overlapsEarlier {
+		if overlapsEarlier {
 			continue
 		}
 		marks = append(marks, mark{quote, h.N})
@@ -70,59 +67,75 @@ type span struct{ start, end int }
 
 func (s span) overlaps(other span) bool { return s.start < other.end && other.start < s.end }
 
-func (s span) contains(offset int) bool { return s.start < offset && offset < s.end }
+// mathOrHighlightTag matches the start of a <math> tag, a </math> tag, or the
+// <mark> tag corresponding to #lm-mark(N), capturing N.
+var mathOrHighlightTag = regexp.MustCompile(`<math\b|</math>|<mark data-c="(\d+)">`)
 
-// rawSpans returns the spans of src's raw text, such as `x` and ``` blocks,
-// including the backticks.
-func rawSpans(src string) []span {
-	var spans []span
-	for i := 0; i < len(src); {
-		switch src[i] {
-		case '\\':
-			i += 2 // skip the escaped character
-		case '`':
-			fenceLen := len(src[i:]) - len(strings.TrimLeft(src[i:], "`"))
-			end := i + fenceLen
-			if fenceLen != 2 { // `` is empty raw text
-				fence := src[i:end]
-				if j := strings.Index(src[end:], fence); j >= 0 {
-					end += j + fenceLen
-				} else {
-					end = len(src)
-				}
-			}
-			spans = append(spans, span{i, end})
-			i = end
+// IntactHighlights returns the numbers of the highlights that the rendered answer
+// html shows properly, in ascending order. (A highlight in raw text, for instance,
+// does not render properly and is not considered intact.)
+func IntactHighlights(html string) []int {
+	var intact []int
+	mathDepth := 0
+	for _, tag := range mathOrHighlightTag.FindAllStringSubmatch(html, -1) {
+		switch tag[0] {
+		case "<math":
+			mathDepth++
+		case "</math>":
+			mathDepth--
 		default:
-			i++
+			// We require mathDepth == 0 since highlights inside formulas are usually broken:
+			// $#lm-mark(1)[x]$ doesn't render the x as math.
+			// TODO: fix the root issue?
+			if n, err := strconv.Atoi(tag[1]); err == nil && mathDepth == 0 {
+				intact = append(intact, n)
+			}
 		}
 	}
-	return spans
+	slices.Sort(intact)
+	return slices.Compact(intact) // content that Typst shows twice has its highlights twice
 }
 
-// RenderHighlighted renders one answer with highlights. If the highlighted
-// source doesn't compile (a quote that cuts through markup, say), highlights are
-// added back one at a time, keeping those that compile. It returns the HTML
-// and the numbers of the highlights that ended up in it.
-func RenderHighlighted(ctx context.Context, r *typst.Renderer, preamble, answer string, highlights []Highlight, files map[string][]byte) (string, []int, error) {
+// RenderWorkingHighlights tries hard to render answer including as many
+// highlights as possible, leaving out broken ones. It returns the HTML and the
+// numbers of the highlights in it. It is guaranteed to succeed as long as the
+// answer compiles correctly alone (which is the final fallback case).
+//
+// RenderWorkingHighlights should only be used when rendering answer with all
+// its highlights fails, since it can be a bit slow.
+func RenderWorkingHighlights(ctx context.Context, r *typst.Renderer, preamble, answer string, highlights []Highlight, files map[string][]byte) (string, []int, error) {
+	// 1. Apply each of the highlights separately to the answer and determine
+	// which of them compile and render properly.
+
+	trials := make([]string, len(highlights))
+	for i, h := range highlights {
+		trials[i], _ = ApplyHighlights(answer, []Highlight{h})
+	}
+	// HACK: The trials are copies of the same answer, so rendering them as
+	// parts of one document may fail (duplicate labels, say. RenderHTMLParts
+	// gracefully degrades in this case by rendering each part separately, but
+	// perhaps we shouldn't rely on this behavior.
+	var working []Highlight
+	for i, trial := range r.RenderHTMLParts(ctx, preamble, trials, files) {
+		if slices.Contains(IntactHighlights(trial.HTML), highlights[i].N) {
+			working = append(working, highlights[i])
+		}
+	}
+
 	compile := func(src string) (string, error) {
 		return r.RenderHTML(ctx, typst.Job{Source: preamble + "\n\n" + src + "\n", Files: files})
 	}
-	highlighted, applied := ApplyHighlights(answer, highlights)
+
+	// 2. Recompile the answer with only the highlights that compile correctly
+	// alone. Highlights that work separately should also work together, since
+	// they don't overlap and each leaves the markup around it intact. So the
+	// following compilation should probably not fail.
+	highlighted, applied := ApplyHighlights(answer, working)
 	if html, err := compile(highlighted); err == nil {
 		return html, applied, nil
 	}
+
+	// 3. However, as a final fallback, render the answer without any highlights at all.
 	html, err := compile(answer)
-	if err != nil {
-		return "", nil, err
-	}
-	var kept []Highlight
-	applied = nil
-	for _, h := range highlights {
-		highlighted, app := ApplyHighlights(answer, append(slices.Clone(kept), h))
-		if newHTML, err := compile(highlighted); err == nil {
-			kept, html, applied = append(kept, h), newHTML, app
-		}
-	}
-	return html, applied, nil
+	return html, nil, err
 }

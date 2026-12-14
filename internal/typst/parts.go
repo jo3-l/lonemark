@@ -50,7 +50,9 @@ func (r *Renderer) RenderHTMLParts(ctx context.Context, prefix string, parts []s
 
 // splitParts cuts the body of a combined document into the contents of its n
 // lm-part divs. It returns false if the body has anything else after the first
-// div, such as footnotes. Output before the first div (from the prefix) is dropped.
+// div, such as footnotes, or if a div is nested in another, as happens when one
+// part has an unclosed bracket and a later part closes it. Output before the first
+// div (from the prefix) is dropped.
 func splitParts(body string, n int) ([]string, bool) {
 	parts := strings.Split(body, `<div class="lm-part">`)[1:]
 	if len(parts) != n {
@@ -58,7 +60,7 @@ func splitParts(body string, n int) ([]string, bool) {
 	}
 	for i, part := range parts {
 		content, ok := strings.CutSuffix(strings.TrimSpace(part), "</div>")
-		if !ok {
+		if !ok || strings.Count(content, "<div") != strings.Count(content, "</div>") {
 			return nil, false
 		}
 		parts[i] = content

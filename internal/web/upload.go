@@ -118,7 +118,7 @@ func (s *Server) checkUpload(r *http.Request, a *db.Assignment, figures map[stri
 		return nil, capitalize(err)
 	}
 	_, err = s.typst.RenderHTML(r.Context(), typst.Job{
-		Source: assignmenttypst.UseHTMLHeader(up.Source),
+		Source: up.Source,
 		Files:  mergeFiles(figures, up.Files),
 	})
 	if err != nil {

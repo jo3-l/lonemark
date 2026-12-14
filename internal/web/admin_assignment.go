@@ -118,7 +118,7 @@ func (s *Server) adminAssignment(w http.ResponseWriter, r *http.Request) {
 	for _, problem := range a.Problems {
 		statements = append(statements, problem.Statement)
 	}
-	for i, part := range s.typst.RenderHTMLParts(r.Context(), assignmenttypst.HTMLHeader, statements, figures) {
+	for i, part := range assignmenttypst.RenderSnippets(r.Context(), s.typst, statements, figures) {
 		v.Problems = append(v.Problems, adminProblemItem{Problem: a.Problems[i], Points: formatPoints(a.Problems[i].Points),
 			Preview: problemPreview{template.HTML(part.HTML), part.Err}})
 	}
@@ -142,13 +142,8 @@ func (s *Server) adminPreview(w http.ResponseWriter, r *http.Request) {
 		}
 		figures = mergeFiles(saved, figures)
 	}
-	var preview problemPreview
-	html, err := s.typst.RenderHTML(r.Context(), typst.Job{Source: assignmenttypst.HTMLHeader + "\n\n" + textField(r, "source") + "\n", Files: figures})
-	if err != nil {
-		preview.Err = err.Error()
-	}
-	preview.HTML = template.HTML(html)
-	s.render(w, http.StatusOK, "problem-preview", preview)
+	rendered := assignmenttypst.RenderSnippets(r.Context(), s.typst, []string{textField(r, "source")}, figures)[0]
+	s.render(w, http.StatusOK, "problem-preview", problemPreview{template.HTML(rendered.HTML), rendered.Err})
 }
 
 func (s *Server) adminCreateAssignment(w http.ResponseWriter, r *http.Request) {
