@@ -2,6 +2,7 @@ package llmgrader
 
 import (
 	"cmp"
+	_ "embed"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"fmt"
@@ -11,6 +12,11 @@ import (
 
 	"github.com/jo3-l/lonemark/internal/db"
 )
+
+// builtInPrompt is the grader prompt if neither the course nor the config file has one.
+//
+//go:embed default-prompt.txt
+var builtInPrompt string
 
 // outputFormat is appended to every grader system prompt.
 const outputFormat = `## Output format
@@ -71,15 +77,15 @@ func otherParts(a *db.Assignment, p db.Problem) (earlier []db.Problem, multi boo
 // NewGradingRequest returns the request to grade answer, which is the answer to p
 // in submissionSource.
 //
-// The system prompt is the course's grader prompt (or else defaultPrompt) and the
-// assignment's notes. The user message has the whole submission, and the problem's
-// notes, statement and answer. A part of a multi-part problem also gets the
-// statements of the earlier parts, which hold any shared setup.
+// The system prompt is the course's grader prompt (or else defaultPrompt, or else
+// the built-in prompt) and the assignment's notes. The user message has the whole
+// submission, and the problem's notes, statement and answer. A part of a multi-part
+// problem also gets the statements of the earlier parts, which hold any shared setup.
 //
 // System and Context must not depend on p, or prompt caching stops working.
 func NewGradingRequest(defaultPrompt string, a *db.Assignment, p db.Problem, submissionSource, answer string) Request {
 	var sys strings.Builder
-	sys.WriteString(strings.TrimSpace(cmp.Or(a.Course.GraderPrompt, defaultPrompt)) + "\n\n")
+	sys.WriteString(strings.TrimSpace(cmp.Or(a.Course.GraderPrompt, defaultPrompt, builtInPrompt)) + "\n\n")
 	if n := strings.TrimSpace(a.GradingNotes); n != "" {
 		sys.WriteString("## Notes for this assignment\n\n" + n + "\n\n")
 	}

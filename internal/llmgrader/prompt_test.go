@@ -79,13 +79,14 @@ func TestGradingRequestParts(t *testing.T) {
 
 func TestDefaultPrompt(t *testing.T) {
 	p := db.Problem{ID: "1", Statement: "One."}
-	for _, tc := range []struct{ coursePrompt, want string }{
-		{"", "Default."},
-		{"Course.", "Course."},
+	for _, tc := range []struct{ coursePrompt, defaultPrompt, want string }{
+		{"Course.", "Default.", "Course."},
+		{"", "Default.", "Default."},
+		{"", "", "You are a strict but fair grader"},
 	} {
 		a := &db.Assignment{Course: &db.Course{GraderPrompt: tc.coursePrompt}, Problems: []db.Problem{p}}
-		if req := NewGradingRequest("Default.", a, p, "SOURCE", "ANSWER"); !strings.HasPrefix(req.System, tc.want) {
-			t.Errorf("with course prompt %q, the system prompt is %q", tc.coursePrompt, req.System)
+		if req := NewGradingRequest(tc.defaultPrompt, a, p, "SOURCE", "ANSWER"); !strings.HasPrefix(req.System, tc.want) {
+			t.Errorf("with course prompt %q and default prompt %q, the system prompt is %q", tc.coursePrompt, tc.defaultPrompt, req.System)
 		}
 	}
 }

@@ -24,18 +24,12 @@ type Config struct {
 	Grader      GraderConfig `toml:"grader"`
 }
 
-const defaultGraderPrompt = `You are a strict but fair grader for a proof-based university course.
-Grade the answer as a careful TA would: check every claim, and deduct for
-gaps, unjustified steps, false statements and missing cases. Don't deduct
-for style or notation unless it makes the argument ambiguous.
-`
-
 func defaultConfig() *Config {
 	return &Config{
 		Typst:       "typst",
 		GradeDelay:  Duration{24 * time.Hour},
 		GradeJitter: Duration{12 * time.Hour},
-		Grader:      GraderConfig{DefaultPrompt: defaultGraderPrompt, MaxTokensPerCall: 16000, MaxCallsPerProblem: 3},
+		Grader:      GraderConfig{MaxTokensPerCall: 16000, MaxCallsPerProblem: 3},
 	}
 }
 
@@ -117,7 +111,7 @@ func (e missingError) Unwrap() error { return e.err }
 
 // GraderConfig selects the LLM used for grading, and its default prompt.
 type GraderConfig struct {
-	DefaultPrompt      string `toml:"default_prompt"` // for courses without their own
+	DefaultPrompt      string `toml:"default_prompt"` // for courses without their own; "" means the built-in prompt
 	Provider           string `toml:"provider"`       // "anthropic", "openai" or "fake"
 	Model              string `toml:"model"`
 	BaseURL            string `toml:"base_url"`
