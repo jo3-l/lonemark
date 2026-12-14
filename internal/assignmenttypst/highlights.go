@@ -101,8 +101,8 @@ func IntactHighlights(html string) []int {
 // numbers of the highlights in it. It is guaranteed to succeed as long as the
 // answer compiles correctly alone (which is the final fallback case).
 //
-// RenderWorkingHighlights should only be used when rendering answer with all
-// its highlights fails, since it can be a bit slow.
+// RenderWorkingHighlights should only be used after first trying to render
+// answer with all its highlights directly, since it can be a bit slow.
 func RenderWorkingHighlights(ctx context.Context, r *typst.Renderer, preamble, answer string, highlights []Highlight, files map[string][]byte) (string, []int, error) {
 	// 1. Apply each of the highlights separately to the answer and determine
 	// which of them compile and render properly.
@@ -111,10 +111,10 @@ func RenderWorkingHighlights(ctx context.Context, r *typst.Renderer, preamble, a
 	for i, h := range highlights {
 		trials[i], _ = ApplyHighlights(answer, []Highlight{h})
 	}
-	// HACK: The trials are copies of the same answer, so rendering them as
-	// parts of one document may fail (duplicate labels, say. RenderHTMLParts
-	// gracefully degrades in this case by rendering each part separately, but
-	// perhaps we shouldn't rely on this behavior.
+	// HACK: The trials are copies of the same answer, so rendering them at the
+	// same time wth RenderHTMLParts is not really morally right. But
+	// RenderHTMLParts does the right thing for this purpose and it does the job
+	// efficiently, so...
 	var working []Highlight
 	for i, trial := range r.RenderHTMLParts(ctx, preamble, trials, files) {
 		if slices.Contains(IntactHighlights(trial.HTML), highlights[i].N) {
