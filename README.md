@@ -4,7 +4,7 @@ Lonemark is a small, local platform to manage self-assigned, proof-based problem
 
 My motivation for building Lonemark is as follows. I strongly believe that struggling with and writing up clear solutions to problems is an essential step of the learning process that one [must not sidestep completely](https://jo3-l.dev/posts/llms-for-learning/#introduction). Unfortunately, at least personally, it's difficult to motivate myself to do this consistently when I'm self-studying a topic. A platform where I can assign myself problems to solve (or ask a LLM to do the same), hand in my solution writeups, and eventually receive a score back ought to help a little.
 
-Of course, one could just prompt a LLM to check the solution directly. Lonemark presents the following (admittedly minor) advantages:
+Of course, one could just prompt a LLM to check the solution directly. However, Lonemark presents the following (admittedly minor) advantages:
 
 - It is possible to set deadlines and point values for problem sets; once the deadline passes, submissions are no longer accepted. (Of course one can modify the deadline in admin settings, but the point is there is a little friction to create some degree of realism.)
 - LLM-generated feedback is rendered inline with the corresponding lines of the solution.
