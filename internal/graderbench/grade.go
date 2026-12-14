@@ -10,9 +10,9 @@ import (
 	"io"
 	"os"
 	"strings"
+	"sync"
 	"time"
 
-	"github.com/jo3-l/lonemark/internal/config"
 	"github.com/jo3-l/lonemark/internal/db"
 	"github.com/jo3-l/lonemark/internal/llmgrader"
 )
@@ -61,15 +61,11 @@ var ErrOverBudget = errors.New("stopped to stay within the spending limit")
 // instead of asking again.
 type Grader struct {
 	model            *Model
-	client           llmgrader.Client      // nil until the first new call
 	replies          map[string]savedReply // by requestKey
 	repliesCachePath string
 	maxSpendUSD      float64
 	spentUSD         float64 // see SpentUSD
 	progress         io.Writer
-
-	// Overridable for tests.
-	newClient func(config.GraderConfig) (llmgrader.Client, error)
 }
 
 // savedReply is a line of the replies file.
@@ -98,7 +94,6 @@ func NewGrader(model *Model, repliesCachePath string, maxSpendUSD float64, progr
 	return &Grader{
 		model: model, replies: replies, repliesCachePath: repliesCachePath,
 		maxSpendUSD: maxSpendUSD, progress: progress,
-		newClient: llmgrader.NewClient,
 	}, nil
 }
 
@@ -127,50 +122,123 @@ func loadReplies(path string) (map[string]savedReply, error) {
 // as one that timed out, counts as the most it can cost.
 func (g *Grader) SpentUSD() float64 { return g.spentUSD }
 
-// NewCalls returns how many LLM calls Grade(problems, trials) would make, and the
-// maximum cost of that invocation of Grade.
-func (g *Grader) NewCalls(problems []*Problem, trials int) (calls int, maxCostUSD float64) {
+// call is an LLM call to make.
+type call struct {
+	problem *Problem
+	request llmgrader.Request
+	key     string // see requestKey
+}
+
+// unsavedCalls returns the calls that grading each problem the given number of times
+// needs, leaving out the ones whose replies are saved.
+func (g *Grader) unsavedCalls(problems []*Problem, trials int) []call {
+	var calls []call
 	for _, p := range problems {
 		request := p.gradingRequest(g.model.Grader.DefaultPrompt)
 		for trial := range trials {
-			if _, saved := g.replies[g.requestKey(request, trial)]; !saved {
-				calls++
-				maxCostUSD += g.maxCostUSD(request)
+			key := g.requestKey(request, trial)
+			if _, saved := g.replies[key]; !saved {
+				calls = append(calls, call{p, request, key})
 			}
 		}
 	}
-	return calls, maxCostUSD
+	return calls
 }
 
-// Grade grades each problem the given number of times. If it fails, calling it
-// again continues where it stopped.
-func (g *Grader) Grade(ctx context.Context, problems []*Problem, trials int) ([]Result, error) {
+// DryRun returns how many LLM calls Grade would make for problems and trials, and
+// the most they can cost.
+func (g *Grader) DryRun(problems []*Problem, trials int) (callCount int, maxCostUSD float64) {
+	calls := g.unsavedCalls(problems, trials)
+	for _, c := range calls {
+		maxCostUSD += g.maxCostUSD(c.request)
+	}
+	return len(calls), maxCostUSD
+}
+
+// Grade grades each problem the given number of times, making up to parallel LLM
+// calls at once. If it fails, calling it again continues where it stopped.
+func (g *Grader) Grade(ctx context.Context, client llmgrader.Client, problems []*Problem, trials, parallel int) ([]Result, error) {
+	problemsByAssignment := map[*pastAssignment][]*Problem{}
+	for _, p := range problems {
+		problemsByAssignment[p.assignment] = append(problemsByAssignment[p.assignment], p)
+	}
+	// Only calls for the same assignment run in parallel, to take advantage of prompt
+	// caching. The assignments themselves are graded one after another.
+	for _, assignmentProblems := range problemsByAssignment {
+		calls := g.unsavedCalls(assignmentProblems, trials)
+		err := g.makeCalls(ctx, client, calls, parallel)
+		if err != nil {
+			return nil, err
+		}
+	}
+
+	// Every reply is saved now.
 	var results []Result
-	// All the requests for a submission are made in a row, so that they share its
-	// prompt cache.
 	for _, p := range problems {
 		result := Result{Label: p.Label, Points: p.problem.Points, Accept: p.accept,
 			GradingNotes: p.assignment.GradingNotes, Statement: p.problem.Statement, Answer: p.answer}
 		request := p.gradingRequest(g.model.Grader.DefaultPrompt)
-		for trialIndex := range trials {
-			key := g.requestKey(request, trialIndex)
-			reply, saved := g.replies[key]
-			if !saved {
-				var err error
-				reply, err = g.newReply(ctx, p.Label, request, key)
-				if err != nil {
-					return nil, fmt.Errorf("%s: %w", p.Label, err)
-				}
-			}
-			trial := newTrial(reply, p.problem.Points)
-			if !saved {
-				fmt.Fprintf(g.progress, "%s: %s, $%.3f\n", p.Label, trial.describeMark(p.problem.Points), reply.CostUSD)
-			}
-			result.Trials = append(result.Trials, trial)
+		for trial := range trials {
+			reply := g.replies[g.requestKey(request, trial)]
+			result.Trials = append(result.Trials, newTrial(reply, p.problem.Points))
 		}
 		results = append(results, result)
 	}
 	return results, nil
+}
+
+// makeCalls makes the calls for one assignment in batches of up to parallel, and
+// saves the replies after each batch.
+func (g *Grader) makeCalls(ctx context.Context, client llmgrader.Client, calls []call, parallel int) error {
+	// The first call is made alone. It puts the submission in the LLM's prompt cache,
+	// which makes the other calls cheaper.
+	maxBatchSize := 1
+	for len(calls) > 0 {
+		batch := g.affordableCalls(calls[:min(maxBatchSize, len(calls))])
+		if len(batch) == 0 {
+			return fmt.Errorf("%s: %w: spent $%.2f of $%.2f, and the next call could cost $%.2f", calls[0].problem.Label,
+				ErrOverBudget, g.spentUSD, g.maxSpendUSD, g.maxCostUSD(calls[0].request))
+		}
+		if err := g.makeBatch(ctx, client, batch); err != nil {
+			return err
+		}
+		calls = calls[len(batch):]
+		maxBatchSize = parallel
+	}
+	return nil
+}
+
+// affordableCalls returns as many of the first calls as are sure to fit in the
+// spending limit together.
+func (g *Grader) affordableCalls(calls []call) []call {
+	spentUSD := g.spentUSD
+	for i, c := range calls {
+		spentUSD += g.maxCostUSD(c.request)
+		if spentUSD > g.maxSpendUSD {
+			return calls[:i]
+		}
+	}
+	return calls
+}
+
+// makeBatch makes the calls at the same time, and saves the replies. If some fail,
+// it still saves the others, and returns the first error.
+func (g *Grader) makeBatch(ctx context.Context, client llmgrader.Client, batch []call) error {
+	replies := make([]llmgrader.Reply, len(batch))
+	errs := make([]error, len(batch))
+	var wg sync.WaitGroup
+	for i, c := range batch {
+		wg.Go(func() { replies[i], errs[i] = client.Complete(ctx, c.request) })
+	}
+	wg.Wait()
+
+	var firstErr error
+	for i, c := range batch {
+		if err := g.saveReply(c, replies[i], errs[i]); err != nil && firstErr == nil {
+			firstErr = fmt.Errorf("%s: %w", c.problem.Label, err)
+		}
+	}
+	return firstErr
 }
 
 // requestKey identifies a request and everything else that affects its reply.
@@ -205,28 +273,17 @@ func (g *Grader) maxCostUSD(request llmgrader.Request) float64 {
 	) + prices.costUSD(llmgrader.Usage{OutputTokens: int64(g.model.Grader.MaxTokensPerCall)})
 }
 
-// newReply asks the LLM, and saves its reply under key. If the model replied, but
-// not usefully, the reply's Error says why.
-func (g *Grader) newReply(ctx context.Context, label string, request llmgrader.Request, key string) (savedReply, error) {
-	maxCost := g.maxCostUSD(request)
-	if g.spentUSD+maxCost > g.maxSpendUSD {
-		return savedReply{}, fmt.Errorf("%w: spent $%.2f of $%.2f, and the next call could cost $%.2f", ErrOverBudget, g.spentUSD, g.maxSpendUSD, maxCost)
-	}
-	if g.client == nil {
-		client, err := g.newClient(g.model.Grader)
-		if err != nil {
-			return savedReply{}, err
-		}
-		g.client = client
-	}
-	reply, err := g.client.Complete(ctx, request)
-	if err != nil && !errors.Is(err, llmgrader.ErrFinal) {
+// saveReply saves the outcome of a call and counts its cost. If the model replied,
+// but not usefully, the saved reply's Error says why. Any other callErr is returned.
+func (g *Grader) saveReply(c call, reply llmgrader.Reply, callErr error) error {
+	maxCost := g.maxCostUSD(c.request)
+	if callErr != nil && !errors.Is(callErr, llmgrader.ErrFinal) {
 		// Asking again may work, so there's nothing to save.
-		if !errors.Is(err, llmgrader.ErrRejected) {
-			g.spentUSD += maxCost
-			err = fmt.Errorf("%w (this call may have been billed, for up to $%.2f)", err, maxCost)
+		if errors.Is(callErr, llmgrader.ErrRejected) {
+			return callErr
 		}
-		return savedReply{}, err
+		g.spentUSD += maxCost
+		return fmt.Errorf("%w (this call may have been billed, for up to $%.2f)", callErr, maxCost)
 	}
 
 	cost := g.model.Prices.costUSD(reply.Usage)
@@ -235,17 +292,19 @@ func (g *Grader) newReply(ctx context.Context, label string, request llmgrader.R
 	}
 	g.spentUSD += cost
 	saved := savedReply{
-		Key: key, Time: time.Now().UTC(), Model: g.model.Name, Problem: label,
+		Key: c.key, Time: time.Now().UTC(), Model: g.model.Name, Problem: c.problem.Label,
 		Text: reply.Text, Usage: reply.Usage, CostUSD: cost,
 	}
-	if err != nil {
-		saved.Error = strings.ToValidUTF8(err.Error(), "?")
+	if callErr != nil {
+		saved.Error = strings.ToValidUTF8(callErr.Error(), "?")
 	}
 	if err := appendJSONLine(g.repliesCachePath, saved); err != nil {
-		return savedReply{}, err
+		return err
 	}
-	g.replies[key] = saved
-	return saved, nil
+	g.replies[c.key] = saved
+	points := c.problem.problem.Points
+	fmt.Fprintf(g.progress, "%s: %s, $%.3f\n", c.problem.Label, newTrial(saved, points).describeMark(points), cost)
+	return nil
 }
 
 func appendJSONLine(path string, v any) error {

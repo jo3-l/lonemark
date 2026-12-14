@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/jo3-l/lonemark/internal/graderbench"
+	"github.com/jo3-l/lonemark/internal/llmgrader"
 )
 
 const usage = `usage:
@@ -26,6 +27,7 @@ const usage = `usage:
 options for both:
   -dir folder      the benchmark folder (default "benchmark")
   -trials n        how many times to grade each problem (default 1)
+  -parallel n      how many LLM calls to make at once (default 1)
   -max-spend usd   stop before spending more than this many US dollars (default 5)
 options for run:
   -baseline run    compare with an earlier run, e.g. "opus-5.5-20261214-203015"
@@ -90,6 +92,7 @@ func newFlagSet(cmd string) *flag.FlagSet {
 type gradingOptions struct {
 	dir, model string
 	trials     int
+	parallel   int
 	maxSpend   float64
 }
 
@@ -97,10 +100,13 @@ func (o *gradingOptions) addFlags(flags *flag.FlagSet) {
 	flags.StringVar(&o.dir, "dir", "benchmark", "")
 	flags.StringVar(&o.model, "model", "", "")
 	flags.IntVar(&o.trials, "trials", 1, "")
+	flags.IntVar(&o.parallel, "parallel", 1, "")
 	flags.Float64Var(&o.maxSpend, "max-spend", 5, "")
 }
 
-func (o *gradingOptions) valid() bool { return o.model != "" && o.trials >= 1 }
+func (o *gradingOptions) valid() bool {
+	return o.model != "" && o.trials >= 1 && o.parallel >= 1
+}
 
 // newGrader returns the chosen model and a grader for it.
 func (o *gradingOptions) newGrader() (*graderbench.Model, *graderbench.Grader, error) {
@@ -144,10 +150,14 @@ func runBenchmark(ctx context.Context, args []string) error {
 		return err
 	}
 	if *dryRun {
-		newCalls, maxCost := grader.NewCalls(problems, options.trials)
-		fmt.Printf("%d problems, %d new LLM calls\n", len(problems), newCalls)
+		callCount, maxCost := grader.DryRun(problems, options.trials)
+		fmt.Printf("%d problems, %d new LLM calls\n", len(problems), callCount)
 		fmt.Printf("They would cost $%.2f if every reply were as long as allowed. The run stops before spending more than $%.2f.\n", maxCost, options.maxSpend)
 		return nil
+	}
+	client, err := llmgrader.NewClient(model.Grader)
+	if err != nil {
+		return err
 	}
 	runsDir := filepath.Join(options.dir, "runs")
 	var baseRun *graderbench.Run
@@ -168,7 +178,7 @@ func runBenchmark(ctx context.Context, args []string) error {
 	}
 
 	started := time.Now()
-	results, err := grader.Grade(ctx, problems, options.trials)
+	results, err := grader.Grade(ctx, client, problems, options.trials, options.parallel)
 	if err != nil {
 		return fmt.Errorf("%w (finished replies are saved; run the same command to continue)", err)
 	}
@@ -210,11 +220,15 @@ func gradeAssignment(ctx context.Context, args []string) error {
 	if len(problems) == 0 {
 		return fmt.Errorf("%s has no answers to grade (problem %q)", path, *problemID)
 	}
-	_, grader, err := options.newGrader()
+	model, grader, err := options.newGrader()
 	if err != nil {
 		return err
 	}
-	results, err := grader.Grade(ctx, problems, options.trials)
+	client, err := llmgrader.NewClient(model.Grader)
+	if err != nil {
+		return err
+	}
+	results, err := grader.Grade(ctx, client, problems, options.trials, options.parallel)
 	if err != nil {
 		return err
 	}

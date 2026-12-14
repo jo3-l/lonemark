@@ -8,7 +8,9 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/jo3-l/lonemark/internal/config"
@@ -86,13 +88,12 @@ func testModel() *Model {
 		Grader: config.GraderConfig{Provider: "stub", Model: "m", DefaultPrompt: "Grade.", MaxTokensPerCall: 10}}
 }
 
-func newTestGrader(t *testing.T, model *Model, client *stubClient, repliesCachePath string, maxSpend float64) *Grader {
+func newTestGrader(t *testing.T, model *Model, repliesCachePath string, maxSpend float64) *Grader {
 	t.Helper()
 	g, err := NewGrader(model, repliesCachePath, maxSpend, io.Discard)
 	if err != nil {
 		t.Fatal(err)
 	}
-	g.newClient = func(config.GraderConfig) (llmgrader.Client, error) { return client, nil }
 	return g
 }
 
@@ -145,12 +146,12 @@ func TestGradeReusesReplies(t *testing.T) {
 	// Opens the replies file again each time, as separate commands would.
 	grade := func(model *Model, trials, wantNewCalls int) []Result {
 		t.Helper()
-		g := newTestGrader(t, model, client, path, 1000)
+		g := newTestGrader(t, model, path, 1000)
 		before := client.calls
-		if planned, _ := g.NewCalls(problems, trials); planned != wantNewCalls {
-			t.Errorf("NewCalls = %d, want %d", planned, wantNewCalls)
+		if planned, _ := g.DryRun(problems, trials); planned != wantNewCalls {
+			t.Errorf("DryRun = %d, want %d", planned, wantNewCalls)
 		}
-		results, err := g.Grade(t.Context(), problems, trials)
+		results, err := g.Grade(t.Context(), client, problems, trials, 1)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -202,8 +203,8 @@ func TestGradeStops(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "replies.jsonl")
-			g := newTestGrader(t, testModel(), &tc.client, path, tc.maxSpend)
-			results, err := g.Grade(t.Context(), testProblems(t), 1)
+			g := newTestGrader(t, testModel(), path, tc.maxSpend)
+			results, err := g.Grade(t.Context(), &tc.client, testProblems(t), 1, 1)
 			if !errors.Is(err, tc.wantErr) || tc.client.calls != tc.wantCalls || math.Abs(g.SpentUSD()-tc.wantSpentUSD) > 1e-9 {
 				t.Errorf("%d calls, $%v spent, error %v; want %d, $%v, %v", tc.client.calls, g.SpentUSD(), err, tc.wantCalls, tc.wantSpentUSD, tc.wantErr)
 			}
@@ -217,6 +218,80 @@ func TestGradeStops(t *testing.T) {
 					t.Errorf("%s: %+v, want unusable = %v", r.Label, r.Trials[0], unusable)
 				}
 			}
+		})
+	}
+}
+
+// slowClient takes a minute to reply. It has a prompt cache, like the real ones.
+type slowClient struct {
+	mu            sync.Mutex
+	cached        map[string]bool // by submission
+	cacheMisses   int
+	inProgress    int
+	maxInProgress int
+}
+
+func (c *slowClient) Complete(_ context.Context, request llmgrader.Request) (llmgrader.Reply, error) {
+	c.mu.Lock()
+	c.inProgress++
+	c.maxInProgress = max(c.maxInProgress, c.inProgress)
+	if !c.cached[request.Context] {
+		c.cacheMisses++
+	}
+	c.mu.Unlock()
+
+	time.Sleep(time.Minute)
+
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.inProgress--
+	c.cached[request.Context] = true
+	return llmgrader.Reply{Text: goodReply, Usage: llmgrader.Usage{OutputTokens: 2}}, nil
+}
+
+func TestGradeInParallel(t *testing.T) {
+	problems, err := LoadCorpus(writeFiles(t, map[string]string{
+		"a1.toml": testAssignment, "a1.typ": testSubmission,
+		"a2.toml": testAssignment, "a2.typ": strings.Replace(testSubmission, "First.", "Other.", 1),
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Each assignment needs 6 calls, and the first one is made alone.
+	tests := []struct {
+		name              string
+		parallel          int
+		maxSpend          float64 // each call costs $2, but could cost $10
+		wantMaxInProgress int
+	}{
+		{"one at a time", 1, 1000, 1},
+		{"two at a time", 2, 1000, 2},
+		{"a whole assignment at a time", 100, 1000, 5},
+		{"limited by the budget", 100, 35, 3},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "replies.jsonl")
+			synctest.Test(t, func(t *testing.T) {
+				client := &slowClient{cached: map[string]bool{}}
+				g := newTestGrader(t, testModel(), path, tc.maxSpend)
+				results, err := g.Grade(t.Context(), client, problems, 3, tc.parallel)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if client.maxInProgress != tc.wantMaxInProgress || client.cacheMisses != 2 {
+					t.Errorf("up to %d calls at once and %d cache misses, want %d and 2",
+						client.maxInProgress, client.cacheMisses, tc.wantMaxInProgress)
+				}
+				for i, p := range problems {
+					if results[i].Label != p.Label || len(results[i].Trials) != 3 || results[i].Trials[2].CostUSD != 2 {
+						t.Errorf("result %d is %+v, want 3 trials of %s", i, results[i], p.Label)
+					}
+				}
+				if saved, err := loadReplies(path); err != nil || len(saved) != 12 || g.SpentUSD() != 24 {
+					t.Errorf("%d replies saved (%v) for $%v, want 12 for $24", len(saved), err, g.SpentUSD())
+				}
+			})
 		})
 	}
 }
