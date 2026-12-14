@@ -109,8 +109,7 @@ func textField(r *http.Request, name string) string {
 	return normalizeText(r.FormValue(name))
 }
 
-// normalizeText prepares typed text for saving: it uses "\n" for line endings,
-// which browsers send as "\r\n", and removes surrounding blank space.
+// normalizeText prepares typed text for saving.
 func normalizeText(s string) string {
 	return strings.TrimSpace(strings.ReplaceAll(s, "\r\n", "\n"))
 }
