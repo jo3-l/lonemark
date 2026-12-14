@@ -112,6 +112,8 @@ func CutAnswers(a *db.Assignment, src string) (db.Answers, error) {
 	return answers, nil
 }
 
+// FIXME: an empty solution doesn't count as empty if anything follows it, such as a
+// #pagebreak() before the next problem. The LLM then grades it.
 func isEmptyAnswer(ans string) bool {
 	return strings.Join(strings.Fields(ans), "") == "#solution[]"
 }

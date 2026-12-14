@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/jo3-l/lonemark/internal/graderbench"
@@ -20,6 +21,7 @@ import (
 const usage = `usage:
   lonemark-bench run   -model name [options]              grade every assignment in the benchmark folder, and save the results
   lonemark-bench grade -model name [options] <file.toml>  grade one assignment, and print the feedback
+  lonemark-bench draft <file.typ>                         write the .toml file for a past assignment; you fill in the points
 
 options for both:
   -dir folder      the benchmark folder (default "benchmark")
@@ -63,6 +65,11 @@ func run(ctx context.Context, args []string) error {
 		return runBenchmark(ctx, args)
 	case "grade":
 		return gradeAssignment(ctx, args)
+	case "draft":
+		if len(args) != 1 || strings.HasPrefix(args[0], "-") {
+			exitWithUsage()
+		}
+		return draftAssignment(args[0])
 	}
 	exitWithUsage()
 	return nil
