@@ -34,12 +34,13 @@ func (m *Model) settings() Settings {
 
 // Result is an answer and how one model graded it.
 type Result struct {
-	Label     string     `json:"label"`
-	Points    float64    `json:"points"`
-	Accept    *MarkRange `json:"accept,omitempty"`
-	Statement string     `json:"statement"`
-	Answer    string     `json:"answer"`
-	Trials    []Trial    `json:"trials"`
+	Label        string     `json:"label"`
+	Points       float64    `json:"points"`
+	Accept       *MarkRange `json:"accept,omitempty"`
+	GradingNotes string     `json:"grading_notes,omitempty"`
+	Statement    string     `json:"statement"`
+	Answer       string     `json:"answer"`
+	Trials       []Trial    `json:"trials"`
 }
 
 // Trial is one attempt at grading an answer.
@@ -149,7 +150,7 @@ func (g *Grader) Grade(ctx context.Context, problems []*Problem, trials int) ([]
 	// prompt cache.
 	for _, p := range problems {
 		result := Result{Label: p.Label, Points: p.problem.Points, Accept: p.accept,
-			Statement: p.problem.Statement, Answer: p.answer}
+			GradingNotes: p.assignment.GradingNotes, Statement: p.problem.Statement, Answer: p.answer}
 		request := p.gradingRequest(g.model.Grader.DefaultPrompt)
 		for trialIndex := range trials {
 			key := g.requestKey(request, trialIndex)

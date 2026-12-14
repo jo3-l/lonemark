@@ -26,6 +26,7 @@ options for both:
   -trials n        how many times to grade each problem (default 1)
   -max-spend usd   stop before spending more than this many US dollars (default 5)
 options for run:
+  -baseline run    compare with an earlier run, e.g. "opus-5.5-20261214-203015"
   -only regexp     grade only the matching problems, e.g. "pmath348-a8 3"
   -dry-run         show how many LLM calls are needed, without making them
 options for grade:
@@ -35,7 +36,8 @@ The benchmark folder contains:
   models/<name>.toml        a model to test, with its prompt and prices
   assignments/<name>.toml   the problems of a past assignment
   assignments/<name>.typ    the answers that were handed in
-  runs/                     the results of each run
+  runs/<run>.json           the results of a run
+  runs/<run>.typ            the same as a readable report
   replies.jsonl             every LLM reply; asking the same thing again is free
 
 To keep the API key out of the model files, set $LONEMARK_BENCH_API_KEY instead.
@@ -110,6 +112,7 @@ func runBenchmark(ctx context.Context, args []string) error {
 	flags := newFlagSet("run")
 	var options gradingOptions
 	options.addFlags(flags)
+	baseline := flags.String("baseline", "", "")
 	only := flags.String("only", "", "")
 	dryRun := flags.Bool("dry-run", false, "")
 	flags.Parse(args)
@@ -139,18 +142,43 @@ func runBenchmark(ctx context.Context, args []string) error {
 		fmt.Printf("They would cost $%.2f if every reply were as long as allowed. The run stops before spending more than $%.2f.\n", maxCost, options.maxSpend)
 		return nil
 	}
+	runsDir := filepath.Join(options.dir, "runs")
+	var baseRun *graderbench.Run
+	if *baseline != "" {
+		baseRun, err = graderbench.LoadRun(runsDir, *baseline)
+		if err != nil {
+			return fmt.Errorf("-baseline: %w", err)
+		}
+	}
+	tempDir, err := os.MkdirTemp("", "lonemark-bench-")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(tempDir)
+	reportWriter, err := graderbench.NewReportWriter("typst", tempDir)
+	if err != nil {
+		return err
+	}
+
 	started := time.Now()
 	results, err := grader.Grade(ctx, problems, options.trials)
 	if err != nil {
 		return fmt.Errorf("%w (finished replies are saved; run the same command to continue)", err)
 	}
 	run := graderbench.NewRun(model, started, results)
-	path, err := run.Save(filepath.Join(options.dir, "runs"))
+	if err := run.Save(runsDir); err != nil {
+		return err
+	}
+	var comparison *graderbench.Comparison
+	if baseRun != nil {
+		comparison = graderbench.Compare(baseRun, run)
+	}
+	reportPath, err := reportWriter.Write(ctx, runsDir, run, comparison)
 	if err != nil {
 		return err
 	}
-	graderbench.WriteSummary(os.Stdout, run)
-	fmt.Printf("Spent now         $%.2f\n\nFull results: %s\n", grader.SpentUSD(), path)
+	graderbench.WriteSummary(os.Stdout, run, comparison)
+	fmt.Printf("Spent now: $%.2f\nFull feedback: %s\n", grader.SpentUSD(), reportPath)
 	return nil
 }
 

@@ -226,15 +226,18 @@ func TestSaveRun(t *testing.T) {
 	model.Grader.APIKey = "sk-secret"
 	run := NewRun(model, time.Date(2026, 12, 14, 20, 30, 15, 0, time.UTC), []Result{{Label: "c-a1 1"}})
 	dir := filepath.Join(t.TempDir(), "runs")
-	path, err := run.Save(dir)
-	if err != nil || filepath.Base(path) != "m-20261214-203015.json" {
-		t.Fatalf("Save = %q, %v", path, err)
+	if err := run.Save(dir); err != nil {
+		t.Fatal(err)
 	}
-	content, err := os.ReadFile(path)
-	if err != nil || !strings.Contains(string(content), "c-a1 1") || strings.Contains(string(content), "sk-secret") {
-		t.Errorf("saved (%v), want the results without the API key:\n%s", err, content)
+	content, err := os.ReadFile(filepath.Join(dir, "m-20261214-203015.json"))
+	if err != nil || strings.Contains(string(content), "sk-secret") {
+		t.Errorf("saved (%v), want a run without the API key:\n%s", err, content)
 	}
-	if _, err := run.Save(dir); err == nil {
+	loaded, err := LoadRun(dir, "m-20261214-203015")
+	if err != nil || loaded.Results[0].Label != "c-a1 1" || loaded.Settings != run.Settings {
+		t.Errorf("LoadRun = %+v, %v; want %+v", loaded, err, run)
+	}
+	if err := run.Save(dir); err == nil {
 		t.Error("saving again overwrote the run")
 	}
 }

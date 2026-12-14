@@ -6,9 +6,11 @@ package assignmenttypst
 import (
 	"context"
 	"embed"
+	"errors"
 	"fmt"
 	"io/fs"
 	"os"
+	"path/filepath"
 	"strings"
 
 	"github.com/jo3-l/lonemark/internal/db"
@@ -51,6 +53,16 @@ func NewRenderer(typstBin, cacheDir, typstCommonDir string) (*typst.Renderer, er
 	files["typst-common/assignment-template-paged.typ"] = files["typst-common/assignment-template.typ"]
 	files["typst-common/assignment-template.typ"] = assignmentTemplateHTML
 	return typst.NewRenderer(typstBin, cacheDir, files)
+}
+
+// CopyTypstCommon copies the built-in typst-common folder into dir, so that documents
+// in dir can import it. It does nothing if dir already has one.
+func CopyTypstCommon(dir string) error {
+	_, err := os.Stat(filepath.Join(dir, "typst-common"))
+	if !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	return os.CopyFS(dir, builtinTypstCommon)
 }
 
 // readTree reads every file in fsys, by path, skipping dot files and folders.
