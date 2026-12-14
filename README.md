@@ -7,7 +7,7 @@ My motivation for building Lonemark is as follows. I strongly believe that strug
 Of course, one could just prompt a LLM to check the solution directly. However, Lonemark presents the following (admittedly minor) advantages:
 
 - It is possible to set deadlines and point values for problem sets; once the deadline passes, submissions are no longer accepted. (Of course one can modify the deadline in admin settings, but the point is there is a little friction to create some degree of realism.)
-- LLM-generated feedback is rendered inline with the corresponding lines of the solution.
+- LLM-generated feedback is rendered inline with the part of the solution that it quotes (if any), so that it's easier to see what the LLM is commenting on.
 - There is an intentional delay between submitting the solution and receiving the LLM grading results. Moreover, a submission is not graded until the deadline passes. These two design choices are intended to encourage checking the solution over instead of just letting the LLM to correct you.
 
 ## LLM usage statement
