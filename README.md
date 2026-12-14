@@ -24,6 +24,22 @@ _Problem and solution format._ Problem statements must be written in Typst and m
 
 _Grading_. Fill in your preferred LLM provider and credentials in `~/.lonemark/config.toml`. Once this is done, submissions will automatically be graded once the deadline passes, and the grades released after a configurable delay (by default, one day plus some jitter).
 
+## LLM grading accuracy and cost
+
+It's natural to question how reliable LLM autograding is (and, perhaps as a secondary question, how cost-effective it is). The answer, at least for my purposes, is **very accurate and very cheap**.
+
+As a limited evaluation, I constructed a private benchmark using 8 of my past assignment submissions in various pure mathematics and computer science courses at Waterloo, for a total of 57 different question/answer pairs. (For copyright reasons I have no intent of sharing this benchmark.) I then ran the LLM grader harness on each of my 57 solutions three times each using the `lonemark-bench` command. A summary of the results using Opus 5.5 medium is as follows:
+
+- The LLM flagged all issues that my assignment grader did when I took the course, in addition to various minor typos and gaps.
+- The LLM caught a subtle real gap in one of my proofs that the grader missed. (I don't blame them, because my proof was quite convoluted...)
+- The LLM-assigned score for each problem was always no higher than the grader's score, and usually the same (100%) on good solutions and slightly lower on solutions with a mistake.
+- The LLM-assigned score was perfectly self-consistent across 3 repeated runs for 48/57 problems. For the remaining 9 the score across runs differed by at most 0.5 (out of around 5 points per problem).
+- The average LLM-assigned score was 92%, compared to essentially 100% when I took these courses.
+  - To be clear, the graders identified all but one of the real gaps that the LLM did, but just chose to penalize it less (thank you!). Thus the correct interpretation is that the LLM is more harsh, not that the humans missed anything.
+- The average cost per problem was $0.03.
+
+My conclusion from this benchmark is if you submit legitimate responses (i.e., no deliberate malicious prompt injection shenanigans---though I doubt that would change much!), then Opus 5.5 should yield perfectly aceptable feedback. That said, I stress again that the benchmark is rather limited, especially because there were not many major mistakes in the data set.
+
 ## License
 
 Lonemark is released into the public domain under the terms of the Unlicense.
