@@ -215,7 +215,7 @@ func (w *Worker) gradeAnswers(ctx context.Context, assignment *db.Assignment, su
 			break
 		}
 
-		req := buildRequest(w.cfg.Grader.DefaultPrompt, assignment, problem, submission.Source, submission.Answers.ByProblem[problem.ID])
+		req := NewGradingRequest(w.cfg.Grader.DefaultPrompt, assignment, problem, submission.Source, submission.Answers.ByProblem[problem.ID])
 		errs = append(errs, w.gradeAnswer(ctx, client, assignment.Key(), problem, req))
 	}
 	return errors.Join(errs...)
@@ -238,7 +238,7 @@ func (w *Worker) saveFailure(assignmentKey, problemID string, gradingErr error) 
 	if err != nil {
 		return errors.Join(gradingErr, err)
 	}
-	gaveUp := errors.Is(gradingErr, errFinal) || calls >= w.cfg.Grader.MaxCallsPerProblem
+	gaveUp := errors.Is(gradingErr, ErrFinal) || calls >= w.cfg.Grader.MaxCallsPerProblem
 	err = w.db.SaveProblemError(assignmentKey, problemID, gradingErr.Error(), gaveUp)
 	if gaveUp {
 		w.log.Printf("grader: %s: problem %s needs attention, gave up after %d calls: %v (to retry, stop the server and run \"lonemark retry-grading %s\")", assignmentKey, problemID, calls, gradingErr, assignmentKey)
@@ -259,7 +259,7 @@ func (w *Worker) requestFeedback(ctx context.Context, client Client, assignmentK
 			}
 			return nil, err
 		}
-		feedback, err := parseFeedback(reply.Text)
+		feedback, err := ParseFeedback(reply.Text)
 		if err == nil {
 			return feedback, nil
 		}
@@ -279,7 +279,7 @@ func (w *Worker) callLLM(ctx context.Context, client Client, assignmentKey, prob
 	maxCalls := w.cfg.Grader.MaxCallsPerProblem
 	callNumber, err := w.db.StartLLMCall(assignmentKey, problemID, maxCalls)
 	if errors.Is(err, db.ErrLLMCallLimit) {
-		return Reply{}, fmt.Errorf("%w: all %d calls used", errFinal, maxCalls)
+		return Reply{}, fmt.Errorf("%w: all %d calls used", ErrFinal, maxCalls)
 	}
 	if err != nil {
 		return Reply{}, err
@@ -287,7 +287,7 @@ func (w *Worker) callLLM(ctx context.Context, client Client, assignmentKey, prob
 	reply, err := client.Complete(ctx, req)
 	w.logCall(assignmentKey, problemID, callNumber, reply, err)
 
-	if errors.Is(err, errRejected) {
+	if errors.Is(err, ErrRejected) {
 		err = errors.Join(err, w.db.UncountLLMCall(assignmentKey, problemID))
 	}
 	return reply, err

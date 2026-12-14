@@ -193,7 +193,7 @@ func TestCallCap(t *testing.T) {
 	}{
 		{"invalid output", &fakeLLM{text: "not json"}, 3, "no JSON object found"},
 		{"unknown errors", &fakeLLM{fail: true}, 3, io.ErrUnexpectedEOF.Error()},
-		{"truncated or refused", &fakeLLM{text: "{", err: errFinal}, 1, errFinal.Error()},
+		{"truncated or refused", &fakeLLM{text: "{", err: ErrFinal}, 1, ErrFinal.Error()},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -229,7 +229,7 @@ func TestCallCap(t *testing.T) {
 
 // Rejected requests cost nothing, so they're retried for as long as it takes.
 func TestRejectedCallsAreFree(t *testing.T) {
-	wt := newAnsweredTest(t, &fakeLLM{err: errRejected})
+	wt := newAnsweredTest(t, &fakeLLM{err: ErrRejected})
 	for range 6 {
 		wt.run()
 	}

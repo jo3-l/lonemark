@@ -19,9 +19,9 @@ func TestParseFeedback(t *testing.T) {
 		{`{"summary":"s","score":3}`, "unknown object member"},
 	}
 	for _, tc := range tests {
-		_, err := parseFeedback(tc.in)
+		_, err := ParseFeedback(tc.in)
 		if tc.err == "" && err != nil || tc.err != "" && (err == nil || !strings.Contains(err.Error(), tc.err)) {
-			t.Errorf("parseFeedback(%q) = %v, want %q", tc.in, err, tc.err)
+			t.Errorf("ParseFeedback(%q) = %v, want %q", tc.in, err, tc.err)
 		}
 	}
 }
@@ -37,7 +37,7 @@ func TestFeedbackResult(t *testing.T) {
 	}
 }
 
-func TestBuildRequestParts(t *testing.T) {
+func TestGradingRequestParts(t *testing.T) {
 	a := &db.Assignment{Course: &db.Course{}, Problems: []db.Problem{
 		{ID: "1", Statement: "One.", ShortStatement: "Site text"},
 		{ID: "2(a)", Statement: "Setup A."},
@@ -58,7 +58,7 @@ func TestBuildRequestParts(t *testing.T) {
 	}
 	for _, tc := range tests {
 		p := a.Problems[tc.problem]
-		req := buildRequest("", a, p, "SOURCE", "ANSWER")
+		req := NewGradingRequest("", a, p, "SOURCE", "ANSWER")
 		user := req.Messages[0].Text
 		_, rest, _ := strings.Cut(user, "<earlier_parts>")
 		got, _, _ := strings.Cut(rest, "</earlier_parts>")
@@ -84,7 +84,7 @@ func TestDefaultPrompt(t *testing.T) {
 		{"Course.", "Course."},
 	} {
 		a := &db.Assignment{Course: &db.Course{GraderPrompt: tc.coursePrompt}, Problems: []db.Problem{p}}
-		if req := buildRequest("Default.", a, p, "SOURCE", "ANSWER"); !strings.HasPrefix(req.System, tc.want) {
+		if req := NewGradingRequest("Default.", a, p, "SOURCE", "ANSWER"); !strings.HasPrefix(req.System, tc.want) {
 			t.Errorf("with course prompt %q, the system prompt is %q", tc.coursePrompt, req.System)
 		}
 	}

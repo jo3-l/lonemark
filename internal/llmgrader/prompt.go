@@ -68,15 +68,16 @@ func otherParts(a *db.Assignment, p db.Problem) (earlier []db.Problem, multi boo
 	return earlier, multi
 }
 
-// buildRequest is the grading request for one problem: the course's grader
-// prompt (or else defaultPrompt) and the assignment's notes as the system
-// prompt; the whole submission, the problem's notes, statement and answer as
-// the user message.
-// A part of a multi-part problem also gets the statements of the earlier
-// parts, which hold any shared setup.
+// NewGradingRequest returns the request to grade answer, which is the answer to p
+// in submissionSource.
+//
+// The system prompt is the course's grader prompt (or else defaultPrompt) and the
+// assignment's notes. The user message has the whole submission, and the problem's
+// notes, statement and answer. A part of a multi-part problem also gets the
+// statements of the earlier parts, which hold any shared setup.
 //
 // System and Context must not depend on p, or prompt caching stops working.
-func buildRequest(defaultPrompt string, a *db.Assignment, p db.Problem, source, answer string) Request {
+func NewGradingRequest(defaultPrompt string, a *db.Assignment, p db.Problem, submissionSource, answer string) Request {
 	var sys strings.Builder
 	sys.WriteString(strings.TrimSpace(cmp.Or(a.Course.GraderPrompt, defaultPrompt)) + "\n\n")
 	if n := strings.TrimSpace(a.GradingNotes); n != "" {
@@ -90,7 +91,7 @@ func buildRequest(defaultPrompt string, a *db.Assignment, p db.Problem, source, 
 %s
 </submission>
 
-`, source)
+`, submissionSource)
 
 	var user strings.Builder
 	fmt.Fprintf(&user, "Grade problem %s (%g points). Grade only the answer to this problem.\n\n", p.ID, p.Points)
@@ -126,13 +127,14 @@ type Feedback struct {
 	Comments []db.Comment `json:"comments"`
 }
 
-// parseFeedback extracts the JSON object from text and validates it.
-func parseFeedback(text string) (*Feedback, error) {
-	start, end := strings.Index(text, "{"), strings.LastIndex(text, "}")
+// ParseFeedback reads the feedback in a model's reply and validates it. The reply
+// may have other text around the JSON object.
+func ParseFeedback(reply string) (*Feedback, error) {
+	start, end := strings.Index(reply, "{"), strings.LastIndex(reply, "}")
 	if start < 0 || end < start {
 		return nil, fmt.Errorf("no JSON object found")
 	}
-	dec := jsontext.NewDecoder(strings.NewReader(text[start : end+1]))
+	dec := jsontext.NewDecoder(strings.NewReader(reply[start : end+1]))
 	var fb Feedback
 	err := json.UnmarshalDecode(dec, &fb, json.RejectUnknownMembers(true))
 	if err != nil {

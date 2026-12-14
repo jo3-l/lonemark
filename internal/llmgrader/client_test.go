@@ -59,7 +59,7 @@ func TestPromptCaching(t *testing.T) {
 				t.Fatal(err)
 			}
 			for _, p := range a.Problems {
-				reply, err := c.Complete(context.Background(), buildRequest("", a, p, "SOURCE", "ANSWER"))
+				reply, err := c.Complete(context.Background(), NewGradingRequest("", a, p, "SOURCE", "ANSWER"))
 				if err != nil || reply.Text != "ok" {
 					t.Fatalf("Complete = %+v, %v", reply, err)
 				}
@@ -108,24 +108,24 @@ func TestClientErrors(t *testing.T) {
 		status         int
 		contentType    string
 		body           string
-		want           error // nil: neither errRejected nor errFinal
+		want           error // nil: neither ErrRejected nor ErrFinal
 		usage          Usage
 	}{
-		{"rate limit", "anthropic", 429, "application/json", `{"type":"error","error":{"type":"rate_limit_error","message":"slow down"}}`, errRejected, Usage{}},
-		{"rate limit", "openai", 429, "application/json", `{"error":{"message":"slow down"}}`, errRejected, Usage{}},
-		{"HTML outage", "anthropic", 502, "text/html", `<html>`, errRejected, Usage{}},
-		{"HTML outage", "openai", 502, "text/html", `<html>`, errRejected, Usage{}},
+		{"rate limit", "anthropic", 429, "application/json", `{"type":"error","error":{"type":"rate_limit_error","message":"slow down"}}`, ErrRejected, Usage{}},
+		{"rate limit", "openai", 429, "application/json", `{"error":{"message":"slow down"}}`, ErrRejected, Usage{}},
+		{"HTML outage", "anthropic", 502, "text/html", `<html>`, ErrRejected, Usage{}},
+		{"HTML outage", "openai", 502, "text/html", `<html>`, ErrRejected, Usage{}},
 		{"gateway timeout", "anthropic", 504, "application/json", `{}`, nil, Usage{}},
 		{"gateway timeout", "openai", 504, "application/json", `{}`, nil, Usage{}},
 		{"garbled reply", "anthropic", 200, "application/json", `{`, nil, Usage{}},
 		{"garbled reply", "openai", 200, "application/json", `{`, nil, Usage{}},
 		{"truncated", "anthropic", 200, "application/json", `{"stop_reason":"max_tokens","content":[],` + anthropicUsage + `}`,
-			errFinal, Usage{InputTokens: 10, CacheReadTokens: 5, OutputTokens: 7}},
+			ErrFinal, Usage{InputTokens: 10, CacheReadTokens: 5, OutputTokens: 7}},
 		{"truncated", "openai", 200, "application/json",
 			`{"choices":[{"finish_reason":"length","message":{"content":"{"}}],"usage":{"prompt_tokens":15,"completion_tokens":7,"prompt_tokens_details":{"cached_tokens":5}}}`,
-			errFinal, Usage{InputTokens: 10, CacheReadTokens: 5, OutputTokens: 7}},
+			ErrFinal, Usage{InputTokens: 10, CacheReadTokens: 5, OutputTokens: 7}},
 		{"refused", "anthropic", 200, "application/json", `{"stop_reason":"refusal","content":[],` + anthropicUsage + `}`,
-			errFinal, Usage{InputTokens: 10, CacheReadTokens: 5, OutputTokens: 7}},
+			ErrFinal, Usage{InputTokens: 10, CacheReadTokens: 5, OutputTokens: 7}},
 	}
 	for _, tc := range tests {
 		t.Run(tc.provider+" "+tc.name, func(t *testing.T) {
@@ -142,7 +142,7 @@ func TestClientErrors(t *testing.T) {
 				t.Fatal(err)
 			}
 			reply, err := c.Complete(context.Background(), Request{Messages: []Message{{"user", "hi"}}})
-			if err == nil || errors.Is(err, errRejected) != (tc.want == errRejected) || errors.Is(err, errFinal) != (tc.want == errFinal) {
+			if err == nil || errors.Is(err, ErrRejected) != (tc.want == ErrRejected) || errors.Is(err, ErrFinal) != (tc.want == ErrFinal) {
 				t.Errorf("error = %v, want kind %v", err, tc.want)
 			}
 			if requests != 1 {
@@ -159,8 +159,8 @@ func TestClientErrors(t *testing.T) {
 	srv.Close()
 	for _, provider := range []string{"anthropic", "openai"} {
 		c, _ := NewClient(config.GraderConfig{Provider: provider, Model: "test", APIKey: "test", BaseURL: srv.URL, MaxTokensPerCall: 16000})
-		if _, err := c.Complete(context.Background(), Request{Messages: []Message{{"user", "hi"}}}); !errors.Is(err, errRejected) {
-			t.Errorf("%s: connection refused: %v, want errRejected", provider, err)
+		if _, err := c.Complete(context.Background(), Request{Messages: []Message{{"user", "hi"}}}); !errors.Is(err, ErrRejected) {
+			t.Errorf("%s: connection refused: %v, want ErrRejected", provider, err)
 		}
 	}
 }

@@ -57,11 +57,11 @@ type Client interface {
 
 // Errors from a Client wrap one of these if it's known what to do next.
 var (
-	// errRejected: the provider turned the request away without running the
+	// ErrRejected: the provider turned the request away without running the
 	// model (rate limits, outages, bad credentials), so it cost nothing.
-	errRejected = errors.New("request rejected")
-	// errFinal: the same request would fail again, so don't retry.
-	errFinal = errors.New("gave up")
+	ErrRejected = errors.New("request rejected")
+	// ErrFinal: the same request would fail again, so don't retry.
+	ErrFinal = errors.New("gave up")
 )
 
 // requestError wraps the error of a request whose response was res (nil if
@@ -76,7 +76,7 @@ func requestError(res *http.Response, err error) error {
 		rejected = op.Op == "dial" // never connected
 	}
 	if rejected {
-		return fmt.Errorf("%w: %w", errRejected, err)
+		return fmt.Errorf("%w: %w", ErrRejected, err)
 	}
 	return err
 }
@@ -170,9 +170,9 @@ func (c *anthropicClient) Complete(ctx context.Context, r Request) (Reply, error
 		if d := msg.StopDetails; d.Category != "" || d.Explanation != "" {
 			err += fmt.Sprintf(" (%s: %s)", d.Category, d.Explanation)
 		}
-		return reply, fmt.Errorf("%w: %s", errFinal, err)
+		return reply, fmt.Errorf("%w: %s", ErrFinal, err)
 	case anthropic.StopReasonMaxTokens:
-		return reply, fmt.Errorf("%w: response hit the token limit (%d); raise [grader] max_tokens_per_call", errFinal, c.cfg.MaxTokensPerCall)
+		return reply, fmt.Errorf("%w: response hit the token limit (%d); raise [grader] max_tokens_per_call", ErrFinal, c.cfg.MaxTokensPerCall)
 	}
 	return reply, nil
 }
@@ -217,9 +217,9 @@ func (c *openaiClient) Complete(ctx context.Context, r Request) (Reply, error) {
 	reply.Text = ch.Message.Content
 	switch ch.FinishReason {
 	case "length":
-		return reply, fmt.Errorf("%w: response hit the token limit (%d); raise [grader] max_tokens_per_call", errFinal, c.cfg.MaxTokensPerCall)
+		return reply, fmt.Errorf("%w: response hit the token limit (%d); raise [grader] max_tokens_per_call", ErrFinal, c.cfg.MaxTokensPerCall)
 	case "content_filter":
-		return reply, fmt.Errorf("%w: model declined to grade (content filter)", errFinal)
+		return reply, fmt.Errorf("%w: model declined to grade (content filter)", ErrFinal)
 	}
 	return reply, nil
 }

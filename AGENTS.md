@@ -9,6 +9,9 @@ template and upload it; an LLM grades it after the deadline.
   if it isn't on `PATH`. The first compile downloads Typst packages.
 - `just dev` serves the working tree from `./dev-home`. To grade without an LLM, set
   `provider = "fake"` under `[grader]` in `dev-home/lonemark.toml`.
+- `go run ./cmd/lonemark-bench` compares models and prompts on past answers in
+  `./benchmark`, which is private and gitignored. `run` and `grade` cost money, except
+  with `-dry-run` or a model file that has `provider = "fake"`.
 
 **Never read or write `~/.lonemark`**, lonemark's default home folder: it has the
 user's real data. Pass `-home ./dev-home` to every subcommand you run directly. Agent

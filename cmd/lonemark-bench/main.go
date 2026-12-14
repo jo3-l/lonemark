@@ -1,0 +1,188 @@
+// Command lonemark-bench tests how well different models and prompts grade homework.
+// It grades a collection of past answers, and saves the marks and feedback.
+package main
+
+import (
+	"context"
+	"errors"
+	"flag"
+	"fmt"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"time"
+
+	"github.com/jo3-l/lonemark/internal/graderbench"
+)
+
+const usage = `usage:
+  lonemark-bench run   -model name [options]              grade every assignment in the benchmark folder, and save the results
+  lonemark-bench grade -model name [options] <file.toml>  grade one assignment, and print the feedback
+
+options for both:
+  -dir folder      the benchmark folder (default "benchmark")
+  -trials n        how many times to grade each problem (default 1)
+  -max-spend usd   stop before spending more than this many US dollars (default 5)
+options for run:
+  -only regexp     grade only the matching problems, e.g. "pmath348-a8 3"
+  -dry-run         show how many LLM calls are needed, without making them
+options for grade:
+  -problem id      grade only this problem, e.g. "3(b)"
+
+The benchmark folder contains:
+  models/<name>.toml        a model to test, with its prompt and prices
+  assignments/<name>.toml   the problems of a past assignment
+  assignments/<name>.typ    the answers that were handed in
+  runs/                     the results of each run
+  replies.jsonl             every LLM reply; asking the same thing again is free
+
+To keep the API key out of the model files, set $LONEMARK_BENCH_API_KEY instead.
+`
+
+const apiKeyVar = "LONEMARK_BENCH_API_KEY"
+
+func main() {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	defer stop()
+	if err := run(ctx, os.Args[1:]); err != nil {
+		fmt.Fprintln(os.Stderr, "error:", err)
+		os.Exit(1)
+	}
+}
+
+func run(ctx context.Context, args []string) error {
+	if len(args) == 0 {
+		exitWithUsage()
+	}
+	switch cmd, args := args[0], args[1:]; cmd {
+	case "run":
+		return runBenchmark(ctx, args)
+	case "grade":
+		return gradeAssignment(ctx, args)
+	}
+	exitWithUsage()
+	return nil
+}
+
+func exitWithUsage() {
+	fmt.Fprint(os.Stderr, usage)
+	os.Exit(2)
+}
+
+func newFlagSet(cmd string) *flag.FlagSet {
+	flags := flag.NewFlagSet(cmd, flag.ExitOnError)
+	flags.Usage = func() { fmt.Fprint(os.Stderr, usage) }
+	return flags
+}
+
+// gradingOptions are the options that run and grade share.
+type gradingOptions struct {
+	dir, model string
+	trials     int
+	maxSpend   float64
+}
+
+func (o *gradingOptions) addFlags(flags *flag.FlagSet) {
+	flags.StringVar(&o.dir, "dir", "benchmark", "")
+	flags.StringVar(&o.model, "model", "", "")
+	flags.IntVar(&o.trials, "trials", 1, "")
+	flags.Float64Var(&o.maxSpend, "max-spend", 5, "")
+}
+
+func (o *gradingOptions) valid() bool { return o.model != "" && o.trials >= 1 }
+
+// newGrader returns the chosen model and a grader for it.
+func (o *gradingOptions) newGrader() (*graderbench.Model, *graderbench.Grader, error) {
+	model, err := graderbench.LoadModel(filepath.Join(o.dir, "models", o.model+".toml"))
+	if err != nil {
+		return nil, nil, err
+	}
+	if key := os.Getenv(apiKeyVar); key != "" {
+		model.Grader.APIKey = key
+	}
+	grader, err := graderbench.NewGrader(model, filepath.Join(o.dir, "replies.jsonl"), o.maxSpend, os.Stderr)
+	return model, grader, err
+}
+
+func runBenchmark(ctx context.Context, args []string) error {
+	flags := newFlagSet("run")
+	var options gradingOptions
+	options.addFlags(flags)
+	only := flags.String("only", "", "")
+	dryRun := flags.Bool("dry-run", false, "")
+	flags.Parse(args)
+	if flags.NArg() != 0 || !options.valid() {
+		exitWithUsage()
+	}
+
+	onlyRegexp, err := regexp.Compile(*only)
+	if err != nil {
+		return fmt.Errorf("-only: %w", err)
+	}
+	problems, err := graderbench.LoadCorpus(filepath.Join(options.dir, "assignments"))
+	if err != nil {
+		return err
+	}
+	problems = slices.DeleteFunc(problems, func(p *graderbench.Problem) bool { return !onlyRegexp.MatchString(p.Label) })
+	if len(problems) == 0 {
+		return errors.New("no problems to grade")
+	}
+	model, grader, err := options.newGrader()
+	if err != nil {
+		return err
+	}
+	if *dryRun {
+		newCalls, maxCost := grader.NewCalls(problems, options.trials)
+		fmt.Printf("%d problems, %d new LLM calls\n", len(problems), newCalls)
+		fmt.Printf("They would cost $%.2f if every reply were as long as allowed. The run stops before spending more than $%.2f.\n", maxCost, options.maxSpend)
+		return nil
+	}
+	started := time.Now()
+	results, err := grader.Grade(ctx, problems, options.trials)
+	if err != nil {
+		return fmt.Errorf("%w (finished replies are saved; run the same command to continue)", err)
+	}
+	run := graderbench.NewRun(model, started, results)
+	path, err := run.Save(filepath.Join(options.dir, "runs"))
+	if err != nil {
+		return err
+	}
+	graderbench.WriteSummary(os.Stdout, run)
+	fmt.Printf("Spent now         $%.2f\n\nFull results: %s\n", grader.SpentUSD(), path)
+	return nil
+}
+
+func gradeAssignment(ctx context.Context, args []string) error {
+	flags := newFlagSet("grade")
+	var options gradingOptions
+	options.addFlags(flags)
+	problemID := flags.String("problem", "", "")
+	flags.Parse(args)
+	if flags.NArg() != 1 || !options.valid() {
+		exitWithUsage()
+	}
+
+	path := flags.Arg(0)
+	problems, err := graderbench.LoadAssignment(path)
+	if err != nil {
+		return err
+	}
+	if *problemID != "" {
+		problems = slices.DeleteFunc(problems, func(p *graderbench.Problem) bool { return p.ID() != *problemID })
+	}
+	if len(problems) == 0 {
+		return fmt.Errorf("%s has no answers to grade (problem %q)", path, *problemID)
+	}
+	_, grader, err := options.newGrader()
+	if err != nil {
+		return err
+	}
+	results, err := grader.Grade(ctx, problems, options.trials)
+	if err != nil {
+		return err
+	}
+	graderbench.WriteFeedback(os.Stdout, results)
+	return nil
+}
