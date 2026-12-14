@@ -1,84 +1,101 @@
 package web
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"slices"
-	"sort"
 	"strings"
 
 	"github.com/jo3-l/lonemark/internal/typst"
 )
 
-// annotation ties a grader comment to the passage of the answer it's about:
-// Quote is wrapped as #lm-mark(N)[...] (defined in
-// assignmenttypst/assignment-template-html.typ), which highlights and numbers it.
 type annotation struct {
-	N     int
+	N int
+	// Quote is expected but not guaranteed to be a unique substring of the
+	// source text.
 	Quote string
 }
 
-// applyAnnotations wraps each annotation's quote in src. Quotes that are empty,
-// don't occur exactly once, overlap an earlier annotation, or start or end
-// inside raw text (where markup would show up literally) are skipped. It
-// returns the annotated source and the numbers of the annotations applied,
-// ascending.
+// applyAnnotations searches for each annotated quote in src and wraps it in
+// #lm-mark(N)[...], doing its best to skip quotes that cannot be safely
+// wrapped. It returns the annotated source and the numbers of the annotations
+// applied in ascending order.
 func applyAnnotations(src string, annotations []annotation) (string, []int) {
-	type span struct{ start, end, n int }
-	var spans []span
-	raw := rawSpans(src)
-	cutsRaw := func(sp span) bool {
-		return slices.ContainsFunc(raw, func(r [2]int) bool {
-			return r[0] < sp.start && sp.start < r[1] || r[0] < sp.end && sp.end < r[1]
-		})
+	type highlight struct {
+		span
+		n int
 	}
+	var highlights []highlight
+	rawTexts := rawSpans(src)
 	for _, an := range annotations {
 		if strings.TrimSpace(an.Quote) == "" || strings.Count(src, an.Quote) != 1 {
 			continue
 		}
 		start := strings.Index(src, an.Quote)
-		sp := span{start, start + len(an.Quote), an.N}
-		if !cutsRaw(sp) && !slices.ContainsFunc(spans, func(o span) bool { return sp.start < o.end && o.start < sp.end }) {
-			spans = append(spans, sp)
+		quote := span{start, start + len(an.Quote)}
+
+		// Don't insert markup inside raw text.
+		cutsRawText := slices.ContainsFunc(rawTexts, func(raw span) bool {
+			return raw.contains(quote.start) || raw.contains(quote.end)
+		})
+		overlapsEarlier := slices.ContainsFunc(highlights, func(h highlight) bool {
+			return quote.overlaps(h.span)
+		})
+		if cutsRawText || overlapsEarlier {
+			continue
 		}
+		highlights = append(highlights, highlight{quote, an.N})
 	}
-	// Insert from the end so earlier offsets stay valid.
-	sort.Slice(spans, func(i, j int) bool { return spans[i].start > spans[j].start })
+	slices.SortFunc(highlights, func(a, b highlight) int { return cmp.Compare(a.start, b.start) })
+
+	var annotated strings.Builder
 	var applied []int
-	for _, sp := range spans {
-		src = src[:sp.start] + fmt.Sprintf("#lm-mark(%d)[", sp.n) + src[sp.start:sp.end] + "]" + src[sp.end:]
-		applied = append(applied, sp.n)
+	copied := 0 // src[:copied] has been written to annotated
+	for _, h := range highlights {
+		annotated.WriteString(src[copied:h.start])
+		fmt.Fprintf(&annotated, "#lm-mark(%d)[%s]", h.n, src[h.start:h.end])
+		copied = h.end
+		applied = append(applied, h.n)
 	}
+	annotated.WriteString(src[copied:])
 	slices.Sort(applied)
-	return src, applied
+	return annotated.String(), applied
 }
 
-// rawSpans returns the [start, end) offsets of src's raw text, such as `x` and
-// ``` blocks, including the backticks.
-func rawSpans(src string) [][2]int {
-	run := func(i int) int { return len(src[i:]) - len(strings.TrimLeft(src[i:], "`")) }
-	var out [][2]int
-	for i := 0; i < len(src); i++ {
-		if src[i] == '\\' {
-			i++ // escaped character
-			continue
-		}
-		n := run(i)
-		if n == 0 {
-			continue
-		}
-		end := i + n
-		if n != 2 { // `` is empty raw text
-			if j := strings.Index(src[end:], strings.Repeat("`", n)); j >= 0 {
-				end += j + n
-			} else {
-				end = len(src)
+// span is the range [start, end) of byte offsets in a source.
+type span struct{ start, end int }
+
+func (s span) overlaps(other span) bool { return s.start < other.end && other.start < s.end }
+
+func (s span) contains(offset int) bool { return s.start < offset && offset < s.end }
+
+// rawSpans returns the spans of src's raw text, such as `x` and ``` blocks,
+// including the backticks.
+func rawSpans(src string) []span {
+	var spans []span
+	for i := 0; i < len(src); {
+		switch src[i] {
+		case '\\':
+			i += 2 // skip the escaped character
+		case '`':
+			fenceLen := len(src[i:]) - len(strings.TrimLeft(src[i:], "`"))
+			end := i + fenceLen
+			if fenceLen != 2 { // `` is empty raw text
+				fence := src[i:end]
+				if j := strings.Index(src[end:], fence); j >= 0 {
+					end += j + fenceLen
+				} else {
+					end = len(src)
+				}
 			}
+			spans = append(spans, span{i, end})
+			i = end
+		default:
+			i++
 		}
-		out = append(out, [2]int{i, end})
-		i = end - 1
 	}
-	return out
+	return spans
 }
 
 // renderAnnotated renders one answer with annotations. If the annotated source
