@@ -100,12 +100,12 @@ func LoadCorpus(dir string) ([]*Problem, error) {
 // which has the same name but ends in .typ. It leaves out unanswered problems, as
 // lonemark gives them 0 without asking the LLM.
 func LoadAssignment(path string) ([]*Problem, error) {
-	entries, err := readAssignmentFile(path)
+	file, err := readAssignmentFile(path)
 	if err != nil {
 		return nil, err
 	}
-	assignment := &pastAssignment{Assignment: &db.Assignment{Course: &db.Course{}}}
-	for _, e := range entries {
+	assignment := &pastAssignment{Assignment: &db.Assignment{Course: &db.Course{}, GradingNotes: file.GradingNotes}}
+	for _, e := range file.Problems {
 		assignment.Problems = append(assignment.Problems, db.Problem{ID: e.ID, Points: e.Points, Statement: e.Statement})
 	}
 
@@ -128,10 +128,15 @@ func LoadAssignment(path string) ([]*Problem, error) {
 		}
 		answered = append(answered, &Problem{
 			Label:   filepath.Base(basePath) + " " + p.ID,
-			problem: p, answer: answer, accept: entries[i].markRange(), assignment: assignment,
+			problem: p, answer: answer, accept: file.Problems[i].markRange(), assignment: assignment,
 		})
 	}
 	return answered, nil
+}
+
+type assignmentFile struct {
+	GradingNotes string         `toml:"grading_notes"` // for the LLM, on every problem
+	Problems     []problemEntry `toml:"problem"`
 }
 
 // problemEntry is one of the problems in an assignment file.
@@ -142,12 +147,10 @@ type problemEntry struct {
 	Statement string    `toml:"statement"`
 }
 
-// readAssignmentFile reads and validates the problems in an assignment file.
-func readAssignmentFile(path string) ([]problemEntry, error) {
-	var file struct {
-		Problems []problemEntry `toml:"problem"`
-	}
-	if err := decodeTOML(path, &file); err != nil {
+// readAssignmentFile reads and validates an assignment file.
+func readAssignmentFile(path string) (*assignmentFile, error) {
+	file := &assignmentFile{}
+	if err := decodeTOML(path, file); err != nil {
 		return nil, err
 	}
 	if len(file.Problems) == 0 {
@@ -159,7 +162,7 @@ func readAssignmentFile(path string) ([]problemEntry, error) {
 			errs = append(errs, fmt.Errorf("%s: problem %q: %w", path, e.ID, err))
 		}
 	}
-	return file.Problems, errors.Join(errs...)
+	return file, errors.Join(errs...)
 }
 
 func (e problemEntry) validate() error {

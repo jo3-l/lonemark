@@ -51,6 +51,8 @@ const testSubmission = `#problem[1][One.]
 `
 
 const testAssignment = `
+grading_notes = "Lemma 3 is fine."
+
 [[problem]]
 id = "1"
 points = 2
@@ -105,7 +107,11 @@ func TestLoadCorpus(t *testing.T) {
 	if problems[1].accept != nil {
 		t.Errorf("accept = %v, want nil", problems[1].accept)
 	}
-	if got := problems[1].gradingRequest("Grade.").Messages[0].Text; !strings.Contains(got, "Third.") || !strings.Contains(got, "2(a) Two.") {
+	request := problems[1].gradingRequest("Grade.")
+	if !strings.Contains(request.System, "Lemma 3 is fine.") {
+		t.Errorf("the system prompt lacks the grading notes:\n%s", request.System)
+	}
+	if got := request.Messages[0].Text; !strings.Contains(got, "Third.") || !strings.Contains(got, "2(a) Two.") {
 		t.Errorf("the request lacks the answer or the earlier part:\n%s", got)
 	}
 }
