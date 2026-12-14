@@ -101,7 +101,7 @@ func queryAssignments(q querier, condition string, args ...any) ([]*Assignment, 
 	defer rows.Close()
 	// There is a row for each problem, and an assignment's rows are consecutive.
 	var out []*Assignment
-	var current *Assignment // the one that the previous row belongs to
+	var current *Assignment // the assignment that the previous row belongs to
 	for rows.Next() {
 		var (
 			a        Assignment
@@ -217,8 +217,6 @@ var (
 	problemIDRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9().\-]*$`)
 )
 
-// validateCourse returns an error joining everything that is wrong with a
-// course.
 func validateCourse(co *Course) error {
 	var errs []error
 	add := func(format string, args ...any) {
@@ -236,8 +234,6 @@ func validateCourse(co *Course) error {
 	return errors.Join(errs...)
 }
 
-// validateAssignment returns an error joining everything that is wrong with an
-// assignment and its figures.
 func validateAssignment(a *Assignment, files map[string][]byte) error {
 	var errs []error
 	add := func(format string, args ...any) {

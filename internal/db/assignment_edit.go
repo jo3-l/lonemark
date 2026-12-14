@@ -58,8 +58,6 @@ func (d *DB) UpdateAssignment(edited *Assignment, files map[string][]byte, now t
 		return err
 	}
 	assignmentKey := edited.Key()
-	// Everything is in one transaction, so that no grading starts between checking
-	// the edit and saving it.
 	err := inTx(d.conn, func(tx *sql.Tx) error {
 		matches, err := queryAssignments(tx, "a.assignment_id = ?", assignmentKey)
 		if err != nil {

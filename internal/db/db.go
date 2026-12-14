@@ -96,8 +96,8 @@ func inTx(conn *sql.DB, f func(*sql.Tx) error) error {
 	return tx.Commit()
 }
 
-// timeFormat is how times are stored: UTC, to the millisecond. Its width is
-// fixed, so that they sort by time.
+// timeFormat defines how times are stored (UTC with millisecond precision).
+// Its width is fixed, so that they sort by time.
 const timeFormat = "2006-01-02T15:04:05.000Z"
 
 func formatTime(t time.Time) string { return t.UTC().Format(timeFormat) }
