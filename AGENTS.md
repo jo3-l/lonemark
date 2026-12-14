@@ -5,8 +5,6 @@ assignments are stored in a SQLite database, with problem statements in Typst. T
 student downloads a Typst template, writes their answers, and uploads the `.typ`
 (along with any images it uses) before the deadline. After the deadline an LLM
 grades each problem, and after a delay (plus jitter) the annotated work comes back.
-See `AUTHORING.md` for managing courses and assignments, and
-`internal/mcpserver/authoring-guide.md` for what an assignment contains.
 
 ## Develop
 
