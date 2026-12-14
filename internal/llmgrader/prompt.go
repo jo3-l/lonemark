@@ -21,7 +21,7 @@ Reply with only a JSON object, no other text:
 
 - summary: one or two sentences on the answer as a whole.
 - comments: the specific issues, in the order they occur in the answer.
-  - quote: a short passage (a phrase or one sentence) copied exactly, character for character, from the student's answer source, which the comment is about. Prefer quoting prose, or whole formulas including their $ signs; never cut a formula in half. Use "" for a comment about something missing or about the answer as a whole.
+  - quote: a short passage (a phrase or one sentence) copied exactly, character for character, from the student's answer source, which the comment is about. Prefer quoting prose, or whole formulas including their $ signs; never cut a formula in half. Quote enough that the text appears only once in the answer. Use "" for a comment about something missing or about the answer as a whole.
   - comment: what is wrong or missing, and why. Be concise and specific.
   - deduction: the points this issue costs, in half points (0, 0.5, 1, ...). Use 0 for a remark that costs nothing. The problem's score is its points minus the sum of all deductions, so every lost point must be a deduction on some comment, and a perfect answer has no deductions.
   - serious: true only for a fundamental flaw: a false claim the argument depends on, circular reasoning, or proving the wrong statement.

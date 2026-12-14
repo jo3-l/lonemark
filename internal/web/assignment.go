@@ -55,7 +55,7 @@ type feedbackView struct {
 }
 
 type commentView struct {
-	N       int // annotation number; 0 if the comment isn't anchored to a passage
+	N       int // highlight number; 0 if the comment has no highlight
 	HTML    template.HTML
 	Ded     string // deduction, "" when none
 	Serious bool

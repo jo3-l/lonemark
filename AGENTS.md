@@ -51,16 +51,17 @@ internal/
                  fill in, and cutting a filled-in copy back into answers
                  (template.go); HTML export, which swaps the template's paged
                  layout for assignment-template-html.typ, and checking that an
-                 assignment compiles (html.go); and typst-common/, the built-in
-                 copy of typst-common, less what assignments don't use
+                 assignment compiles (html.go); highlighting the quotes in an
+                 answer that comments refer to (highlights.go); and
+                 typst-common/, the built-in copy of typst-common, less what
+                 assignments don't use
   llmgrader/     grading with an LLM: one answer (prompt, model call via the
                  official Anthropic and OpenAI SDKs, feedback validation), the
                  call log, and the background worker (bgworker.go) that grades
                  assignments after their deadlines
   web/           pages: each handler reads, derives its view with pure functions
-                 (e.g. progressOf), and renders. answer_annotations.go
-                 highlights the passages comments refer to. The admin pages are
-                 admin*.go and templates/admin_*.html
+                 (e.g. progressOf), and renders. The admin pages are admin*.go
+                 and templates/admin_*.html
   mcpserver/     the tools that "lonemark mcp" serves to AI agents: courses and the
                  server itself (mcpserver.go), assignments (assignments.go), and
                  the guide that agents read (authoring-guide.md)

@@ -106,8 +106,8 @@ type answerJob struct {
 	source       string
 	result       *db.ProblemResult // nil until grades are returned
 
-	annotations       []annotation // for the comments whose quotes can be highlighted, numbered from 1
-	annotationNumbers []int        // for each comment, the number of its annotation, or 0 if it has none
+	highlights       []assignmenttypst.Highlight // for the comments whose quotes can be highlighted, numbered from 1
+	highlightNumbers []int                       // for each comment, the number of its highlight, or 0 if it has none
 }
 
 func newAnswerJob(problemIndex int, source string, result *db.ProblemResult) answerJob {
@@ -115,15 +115,15 @@ func newAnswerJob(problemIndex int, source string, result *db.ProblemResult) ans
 	if result == nil {
 		return job
 	}
-	var candidates []annotation
+	var candidates []assignmenttypst.Highlight
 	for i, c := range result.FeedbackComments {
-		candidates = append(candidates, annotation{N: i, Quote: c.Quote})
+		candidates = append(candidates, assignmenttypst.Highlight{N: i, Quote: c.Quote})
 	}
-	_, highlightable := applyAnnotations(source, candidates)
-	job.annotationNumbers = make([]int, len(candidates))
+	_, highlightable := assignmenttypst.ApplyHighlights(source, candidates)
+	job.highlightNumbers = make([]int, len(candidates))
 	for k, i := range highlightable {
-		job.annotations = append(job.annotations, annotation{N: k + 1, Quote: candidates[i].Quote})
-		job.annotationNumbers[i] = k + 1
+		job.highlights = append(job.highlights, assignmenttypst.Highlight{N: k + 1, Quote: candidates[i].Quote})
+		job.highlightNumbers[i] = k + 1
 	}
 	return job
 }
@@ -131,7 +131,7 @@ func newAnswerJob(problemIndex int, source string, result *db.ProblemResult) ans
 // renderedAnswer is the rendering of an answerJob.
 type renderedAnswer struct {
 	html        string
-	highlighted []int // numbers of the annotations in html
+	highlighted []int // numbers of the highlights in html
 	err         error
 }
 
@@ -140,7 +140,7 @@ func (s *Server) renderAnswers(ctx context.Context, preamble string, files map[s
 	rendered := make([]renderedAnswer, len(jobs))
 	sources := make([]string, len(jobs))
 	for k, job := range jobs {
-		sources[k], rendered[k].highlighted = applyAnnotations(job.source, job.annotations)
+		sources[k], rendered[k].highlighted = assignmenttypst.ApplyHighlights(job.source, job.highlights)
 	}
 	parts := s.typst.RenderHTMLParts(ctx, preamble, sources, files)
 	for k, job := range jobs {
@@ -148,14 +148,14 @@ func (s *Server) renderAnswers(ctx context.Context, preamble string, files map[s
 			rendered[k].html = parts[k].HTML
 			continue
 		}
-		html, highlighted, err := renderAnnotated(ctx, s.typst, preamble, job.source, job.annotations, files)
+		html, highlighted, err := assignmenttypst.RenderHighlighted(ctx, s.typst, preamble, job.source, job.highlights, files)
 		rendered[k] = renderedAnswer{html, highlighted, err}
 	}
 	return rendered
 }
 
 // renderFeedback renders the summary and comments on a graded answer, in which
-// the annotations numbered in highlighted are visible. Text that doesn't
+// the highlights numbered in highlighted are visible. Text that doesn't
 // compile is shown plain.
 func (s *Server) renderFeedback(ctx context.Context, job answerJob, highlighted []int) *feedbackView {
 	texts := []string{job.result.FeedbackSummary}
@@ -177,12 +177,12 @@ func (s *Server) renderFeedback(ctx context.Context, job answerJob, highlighted 
 		if c.Deduction > 0 {
 			view.Ded = formatPoints(c.Deduction)
 		}
-		if n := job.annotationNumbers[i]; slices.Contains(highlighted, n) {
+		if n := job.highlightNumbers[i]; slices.Contains(highlighted, n) {
 			view.N = n
 		}
 		comments = append(comments, view)
 	}
-	// Anchored comments in annotation order, then unanchored ones.
+	// Anchored comments in highlight order, then unanchored ones.
 	sort.SliceStable(comments, func(i, j int) bool {
 		ci, cj := comments[i], comments[j]
 		if (ci.N == 0) != (cj.N == 0) {
