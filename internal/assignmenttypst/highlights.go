@@ -12,8 +12,7 @@ import (
 	"github.com/jo3-l/lonemark/internal/typst"
 )
 
-// Highlight is a quote from an answer to highlight, and the number to show
-// beside it.
+// Highlight is a quoted part of an answer.
 type Highlight struct {
 	N int
 	// Quote is expected but not guaranteed to be a unique substring of the
@@ -23,9 +22,17 @@ type Highlight struct {
 
 // ApplyHighlights searches for each highlight's quote in src and wraps it in
 // #lm-mark(N)[...], skipping quotes that are not unique or that overlap an
-// earlier one. It returns the highlighted source and the numbers of the
-// highlights applied in ascending order. The result may not compile or may render
-// wrongly, depending on where the quotes are; see IntactHighlights.
+// earlier one. It returns the transformed Typst markup and the numbers of the
+// highlights applied in ascending order.
+//
+// If all the highlights are valid, compiling the resulting Typst markup to
+// HTML will wrap each highlighted part of the answer in a <mark data-c="N"> ... </mark>
+// element. However, the resulting markup is not guaranteed to compile
+// (and even if so, certain highlights may not display correctly,
+// for instance if a highlight is in the middle of raw text).
+// Use [IntactHighlights] to determine which highlights were correctly placed
+// after the fact and [RenderWorkingHighlights] to recover from invalid
+// highlights.
 func ApplyHighlights(src string, highlights []Highlight) (string, []int) {
 	type mark struct {
 		span
@@ -93,7 +100,7 @@ func IntactHighlights(html string) []int {
 		}
 	}
 	slices.Sort(intact)
-	return slices.Compact(intact) // content that Typst shows twice has its highlights twice
+	return slices.Compact(intact)
 }
 
 // RenderWorkingHighlights tries hard to render answer including as many
@@ -101,8 +108,8 @@ func IntactHighlights(html string) []int {
 // numbers of the highlights in it. It is guaranteed to succeed as long as the
 // answer compiles correctly alone (which is the final fallback case).
 //
-// RenderWorkingHighlights should only be used after first trying to render
-// answer with all its highlights directly, since it can be a bit slow.
+// Note that RenderWorkingHighlights should only be used after first trying to
+// render answer with all its highlights directly, since it can be a bit slow.
 func RenderWorkingHighlights(ctx context.Context, r *typst.Renderer, preamble, answer string, highlights []Highlight, files map[string][]byte) (string, []int, error) {
 	// 1. Apply each of the highlights separately to the answer and determine
 	// which of them compile and render properly.
