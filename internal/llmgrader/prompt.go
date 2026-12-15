@@ -15,7 +15,7 @@ import (
 
 // builtInPrompt is the grader prompt if neither the course nor the config file has one.
 //
-//go:embed default-prompt.txt
+//go:embed default-prompt.md
 var builtInPrompt string
 
 // outputFormat is appended to every grader system prompt.
