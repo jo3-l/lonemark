@@ -25,8 +25,6 @@ type Model struct {
 }
 
 // USDPerMillionTokens has the prices of a model's tokens. Use costUSD to apply them.
-//
-// TODO: use a decimal type instead of float64 for prices and costs in this package.
 type USDPerMillionTokens struct {
 	Input      float64 `toml:"input"`
 	CacheWrite float64 `toml:"cache_write"`
