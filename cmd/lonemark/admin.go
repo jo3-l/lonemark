@@ -48,13 +48,13 @@ func regrade(home string, assignmentKey string) error {
 	if !ok {
 		return fmt.Errorf("no grading is recorded for %q (assignments are named like cs341/a3)", assignmentKey)
 	}
-	fmt.Printf("discarded the grading of %s; it will be graded again when lonemark next starts\n", assignmentKey)
+	fmt.Printf("discarded the grading of %s; it will be graded again when the server next starts\n", assignmentKey)
 	return nil
 }
 
-// retryGrading lets grading resume on the problems of an assignment that it gave
+// resetFailed lets grading resume on the problems of an assignment that it gave
 // up on. The server will try grading them against on the next restart.
-func retryGrading(home string, assignmentKey string) error {
+func resetFailed(home string, assignmentKey string) error {
 	unlock, err := createLockFile(filepath.Join(home, "lock"))
 	if err != nil {
 		return err
@@ -72,6 +72,6 @@ func retryGrading(home string, assignmentKey string) error {
 	if n == 0 {
 		return fmt.Errorf("grading hasn't given up on any problem of %q (assignments are named like cs341/a3)", assignmentKey)
 	}
-	fmt.Printf("%d problem(s) of %s will be retried when lonemark next starts\n", n, assignmentKey)
+	fmt.Printf("%d problem(s) of %s will be retried when the server next starts\n", n, assignmentKey)
 	return nil
 }

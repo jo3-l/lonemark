@@ -161,7 +161,7 @@ func (w *Worker) gradeAssignment(ctx context.Context, assignment *db.Assignment,
 		}
 		i := slices.IndexFunc(assignment.Problems, func(p db.Problem) bool { return p.ID == ps.ProblemID })
 		if i < 0 {
-			return fmt.Errorf("problem %s was removed while the assignment is being graded; put it back or regrade", ps.ProblemID)
+			return fmt.Errorf("problem %s was removed while the assignment is being graded; put it back or run \"lonemark regrade %s\"", ps.ProblemID, assignmentKey)
 		}
 		answered = append(answered, assignment.Problems[i])
 	}
@@ -241,7 +241,7 @@ func (w *Worker) saveFailure(assignmentKey, problemID string, gradingErr error) 
 	gaveUp := errors.Is(gradingErr, ErrFinal) || calls >= w.cfg.Grader.MaxCallsPerProblem
 	err = w.db.SaveProblemError(assignmentKey, problemID, gradingErr.Error(), gaveUp)
 	if gaveUp {
-		w.log.Printf("grader: %s: problem %s needs attention, gave up after %d calls: %v (to retry, stop the server and run \"lonemark retry-grading %s\")", assignmentKey, problemID, calls, gradingErr, assignmentKey)
+		w.log.Printf("grader: %s: problem %s needs attention, gave up after %d calls: %v (to retry, stop the server and run \"lonemark reset-failed %s\")", assignmentKey, problemID, calls, gradingErr, assignmentKey)
 		return err
 	}
 	return errors.Join(fmt.Errorf("problem %s: %w", problemID, gradingErr), err)

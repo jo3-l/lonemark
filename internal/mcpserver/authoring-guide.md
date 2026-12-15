@@ -130,6 +130,7 @@ shows them, and the grader grades them, with the current assignment:
   longer be shown or graded, and a problem with a new id counts as unanswered.
 - Don't remove or rename a figure, as answers may use it.
 - Don't change points or bonus once grading starts. Scores already given
-  don't change, but are shown out of the new points. If you have to, regrade.
+  don't change, but are shown out of the new points. If you have to,
+  run `lonemark regrade`.
 - The due date can't be changed once grading starts.
 - The return time is fixed when grading starts. Regrading sets it again.

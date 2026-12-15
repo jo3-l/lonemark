@@ -20,8 +20,11 @@ const usage = `usage:
   lonemark check   [-home dir]                              check that every assignment compiles
   lonemark mcp     [-home dir]                              serve tools for AI agents over stdin and stdout
   lonemark migrate [-home dir]                              upgrade the database after upgrading lonemark
-  lonemark regrade [-home dir] <course>/<assignment>        discard an assignment's grading, to redo it
-  lonemark retry-grading [-home dir] <course>/<assignment>  retry the problems that grading gave up on
+  lonemark regrade      [-home dir] <course>/<assignment>   discard an assignment's grading results
+  lonemark reset-failed [-home dir] <course>/<assignment>   retry only the problems that grading gave up on
+
+Run regrade and reset-failed while the server is stopped. The server does
+the grading when it next starts.
 
 The home folder has the settings and database. It defaults to
 ~/.lonemark, unless overridden by $LONEMARK_HOME or the -home flag. If both are
@@ -54,7 +57,7 @@ func run(args []string) error {
 	}
 	flags.Parse(args)
 	wantArgs := 0
-	if cmd == "regrade" || cmd == "retry-grading" {
+	if cmd == "regrade" || cmd == "reset-failed" {
 		wantArgs = 1
 	}
 	if flags.NArg() != wantArgs {
@@ -85,8 +88,8 @@ func run(args []string) error {
 		return migrate(home)
 	case "regrade":
 		return regrade(home, flags.Arg(0))
-	case "retry-grading":
-		return retryGrading(home, flags.Arg(0))
+	case "reset-failed":
+		return resetFailed(home, flags.Arg(0))
 	}
 	flags.Usage()
 	os.Exit(2)
