@@ -42,7 +42,7 @@ func (p USDPerMillionTokens) costUSD(u llmgrader.Usage) float64 {
 // LoadModel reads a model file.
 func LoadModel(path string) (*Model, error) {
 	m := &Model{Name: strings.TrimSuffix(filepath.Base(path), ".toml")}
-	if err := decodeTOML(path, m); err != nil {
+	if err := decodeTOMLFileStrict(path, m); err != nil {
 		return nil, err
 	}
 	switch {
@@ -152,7 +152,7 @@ type problemEntry struct {
 // readAssignmentFile reads and validates an assignment file.
 func readAssignmentFile(path string) (*assignmentFile, error) {
 	file := &assignmentFile{}
-	if err := decodeTOML(path, file); err != nil {
+	if err := decodeTOMLFileStrict(path, file); err != nil {
 		return nil, err
 	}
 	if len(file.Problems) == 0 {
@@ -186,11 +186,8 @@ func (e problemEntry) markRange() *MarkRange {
 	return &MarkRange{Min: e.Accept[0], Max: e.Accept[1]}
 }
 
-// decodeTOML reads the file at path into v. Unknown keys are errors.
-//
-// TODO: package config has a similar function. Maybe bring back internal/tomlx, with
-// a DecodeFileStrict that both can use.
-func decodeTOML(path string, v any) error {
+// decodeTOMLFileStrict reads the file at path into v. Unknown keys are errors.
+func decodeTOMLFileStrict(path string, v any) error {
 	meta, err := toml.DecodeFile(path, v)
 	if err != nil {
 		return fmt.Errorf("%s: %w", path, err)
