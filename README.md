@@ -6,9 +6,9 @@ My motivation for building Lonemark was as follows. I strongly believe that stru
 
 Of course, one could just prompt a LLM to check the solution directly. That said, Lonemark presents the following--admittedly minor--advantages:
 
-- It is possible to set deadlines and point values for problem sets, just like a real grading platform. (Of course one can modify the deadline in admin settings, but the point is there is a little friction to create a degree of realism.)
+- It is possible to set deadlines and point values for assignments, just like a real grading platform. (Of course one can modify the deadline in admin settings, but the point is there is a little friction to create a degree of realism.)
 - LLM-generated feedback is rendered inline with the part of the solution that it refers to when applicable.
-- There is an artificial delay between submitting the solution and receiving the LLM grading results. Morever, a submission is not graded until the deadline passes. These design choices are intended to encourage checking the solution over yourself instead of just letting the LLM correct you.
+- There is an artificial delay between submitting the solution and receiving the LLM grading results. Morever, solutions are not graded until after the deadline passes. These design choices are intended to encourage checking the solution over yourself instead of just letting the LLM correct you.
 
 ## LLM usage statement
 
@@ -24,11 +24,11 @@ go install github.com/jo3-l/lonemark/cmd/lonemark
 
 Then run `lonemark`, which automatically sets up a SQLite database and configuration file in ~/.lonemark on first run and then spins up a local webserver.
 
-**Managing courses and problem sets.** There is an admin interface accessible by appending `/admin` to the base webpage URL. If you'd like to use your LLM to help write and assign problems instead, follow the instructions under "Connect an agent" in the admin view to set up the Lonemark MCP server (`lonemark mcp`).
+**Managing courses and assignments.** There is an admin interface accessible by appending `/admin` to the base webpage URL. If you'd like to use your LLM to help write and assign problems instead, follow the instructions under "Connect an agent" in the admin view to set up the Lonemark MCP server (`lonemark mcp`).
 
 **Problem and solution format.** Problem statements must be written in Typst and may include figures. A corresponding Typst file with solution blocks to fill in will be automatically generated from the problem statements and can be downloaded from the assignment page. (At the moment, the solution template is coupled to my Typst setup, so in particular [jo3-l/typst-common](https://github.com/jo3-l/typst-common) needs to be cloned alongside each solution file.) To submit, upload the filled-in Typst solution file.
 
-**Grading.** Fill in your preferred LLM provider and credentials in `~/.lonemark/config.toml`. Once this is done, submissions will automatically be graded once the deadline passes, and the grades released after a configurable delay (by default, one day plus some jitter).
+**Grading.** Fill in your preferred LLM provider and credentials in `~/.lonemark/lonemark.toml`. Once this is done, submissions will automatically be graded once the deadline passes, and the grades released after a configurable delay (by default, one day plus some jitter).
 
 ## LLM grading accuracy and cost
 

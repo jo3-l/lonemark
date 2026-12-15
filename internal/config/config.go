@@ -112,7 +112,7 @@ func (e missingError) Unwrap() error { return e.err }
 // GraderConfig selects the LLM used for grading, and its default prompt.
 type GraderConfig struct {
 	DefaultPrompt      string `toml:"default_prompt"` // for courses without their own; "" means the built-in prompt
-	Provider           string `toml:"provider"`       // "anthropic", "openai" or "fake"
+	Provider           string `toml:"provider"`       // "anthropic", "openai", or "fake" for development
 	Model              string `toml:"model"`
 	BaseURL            string `toml:"base_url"`
 	APIKey             string `toml:"api_key"`

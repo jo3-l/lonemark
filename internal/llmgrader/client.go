@@ -224,7 +224,7 @@ func (c *openaiClient) Complete(ctx context.Context, r Request) (Reply, error) {
 	return reply, nil
 }
 
-// fakeClient is for trying the app without an LLM: it highlights the first
+// fakeClient is for developing lonemark without an LLM. It highlights the first
 // line of the answer and deducts half a point.
 type fakeClient struct{}
 
