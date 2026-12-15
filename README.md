@@ -44,7 +44,7 @@ As a limited experiment, I constructed a private benchmark using 8 of my past as
   - To be clear, the TAs identified all but one of the real gaps that the LLM did, but just chose to penalize it less (thank you!). Thus the correct interpretation is that the LLM is more harsh, not that the humans missed anything.
 - The average cost per problem was $0.03.
 
-My conclusion from the above experiment is if you submit legitimate responses (i.e., no malicious prompt injection shenanigans--though I doubt that would change much!), then Opus 5.5 should yield perfectly acceptable feedback. That said, I stress again that my benchmark is rather limited, especially because there were not many major mistakes to find in my own submissions.
+The conclusions one can draw from the above results are doubtless limited. A notable shortcoming of the benchmark is that my assignment solutions rarely take a completely incorrect approach. It is possible that the grader is too harsh (or too lenient) on this kind of error, but the benchmark would not detect this. Nonetheless, I believe the benchmark shows that LLM-based grading is a viable approach for proof-based problem sets for self-study, in that it reliably identifies errors in submissions, even though the point deductions might not be perfectly calibrated in all cases. (I do consider the point deductions on the benchmark fair, though undoubtedly erring on the strict side.)
 
 ## License
 
