@@ -18,11 +18,11 @@ Most of the code in this project was written by Opus 5.5. However, we then caref
 
 To get Lonemark, ensure you have recent installations of Typst and Go and invoke `go install github.com/jo3-l/lonemark/cmd/lonemark`. Then run `lonemark`, which creates a SQLite database and configuration file in ~/.lonemark on first run and then spins up a local webserver.
 
-_Managing courses and problem sets._ There is an admin interface accessible by appending `/admin` to the base webpage URL. If you'd like to use your LLM to help write and assign problems instead, follow the instructions under "Connect an agent" in the admin view to set up the Lonemark MCP server (`lonemark mcp`).
+**Managing courses and problem sets.** There is an admin interface accessible by appending `/admin` to the base webpage URL. If you'd like to use your LLM to help write and assign problems instead, follow the instructions under "Connect an agent" in the admin view to set up the Lonemark MCP server (`lonemark mcp`).
 
-_Problem and solution format._ Problem statements must be written in Typst and may include figures. A corresponding Typst file with solution blocks to fill in will be automatically generated from the problem statements and can be downloaded from the assignment page. (At the moment, the solution template is tied to my Typst setup, so in particular [jo3-l/typst-common](https://github.com/jo3-l/typst-common) needs to be cloned alongside each solution file.) To submit, upload the filled-in Typst solution file.
+**Problem and solution format.** Problem statements must be written in Typst and may include figures. A corresponding Typst file with solution blocks to fill in will be automatically generated from the problem statements and can be downloaded from the assignment page. (At the moment, the solution template is tied to my Typst setup, so in particular [jo3-l/typst-common](https://github.com/jo3-l/typst-common) needs to be cloned alongside each solution file.) To submit, upload the filled-in Typst solution file.
 
-_Grading_. Fill in your preferred LLM provider and credentials in `~/.lonemark/config.toml`. Once this is done, submissions will automatically be graded once the deadline passes, and the grades released after a configurable delay (by default, one day plus some jitter).
+**Grading.** Fill in your preferred LLM provider and credentials in `~/.lonemark/config.toml`. Once this is done, submissions will automatically be graded once the deadline passes, and the grades released after a configurable delay (by default, one day plus some jitter).
 
 ## LLM grading accuracy and cost
 
