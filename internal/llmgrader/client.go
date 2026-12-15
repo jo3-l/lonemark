@@ -1,22 +1,33 @@
 package llmgrader
 
 import (
+	"bytes"
+	"cmp"
 	"context"
 	"encoding/json/v2"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 
-	"github.com/anthropics/anthropic-sdk-go"
-	aoption "github.com/anthropics/anthropic-sdk-go/option"
-	"github.com/openai/openai-go/v3"
-	ooption "github.com/openai/openai-go/v3/option"
-	"github.com/openai/openai-go/v3/shared"
-
 	"github.com/jo3-l/lonemark/internal/config"
+)
+
+// This file calls the LLM APIs directly because the Anthropic and OpenAI Go SDKs
+// add about 75 MB to the binary.
+
+const (
+	defaultAnthropicBaseURL = "https://api.anthropic.com"
+	// Base URLs of OpenAI-compatible APIs include the version.
+	defaultOpenAIBaseURL = "https://api.openai.com/v1"
+
+	// anthropicVersion is the API version that every Anthropic request must include.
+	// See https://platform.claude.com/docs/en/api/versioning.
+	anthropicVersion = "2023-06-01"
 )
 
 // Message is one turn of a conversation.
@@ -64,26 +75,49 @@ var (
 	ErrFinal = errors.New("gave up")
 )
 
-// requestError wraps the error of a request whose response was res (nil if
-// there was none). Anything that isn't clearly a rejection may have been
-// billed: timeouts, in particular, can hit after the model has run.
-func requestError(res *http.Response, err error) error {
-	rejected := false
-	if res != nil {
-		rejected = res.StatusCode >= 400 &&
-			res.StatusCode != http.StatusRequestTimeout && res.StatusCode != http.StatusGatewayTimeout
-	} else if op := (*net.OpError)(nil); errors.As(err, &op) {
-		rejected = op.Op == "dial" // never connected
+// Each request may take a while (long answers, high effort).
+var httpClient = &http.Client{Timeout: 15 * time.Minute}
+
+// postJSON sends body to endpoint and decodes the response into reply. Its error
+// wraps ErrRejected only if the request clearly wasn't billed. Timeouts, in
+// particular, can hit after the model has run.
+func postJSON(ctx context.Context, endpoint string, header http.Header, body, reply any) error {
+	reqBody, err := json.Marshal(body)
+	if err != nil {
+		return err
 	}
-	if rejected {
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(reqBody))
+	if err != nil {
+		return err
+	}
+	req.Header = header.Clone()
+	req.Header.Set("Content-Type", "application/json")
+
+	res, err := httpClient.Do(req)
+	if err != nil {
+		if op := (*net.OpError)(nil); errors.As(err, &op) && op.Op == "dial" { // never connected
+			return fmt.Errorf("%w: %w", ErrRejected, err)
+		}
+		return err
+	}
+	defer res.Body.Close()
+	resBody, readErr := io.ReadAll(res.Body)
+
+	if res.StatusCode >= 400 {
+		err := fmt.Errorf("POST %s: %s: %.1000s", endpoint, res.Status, resBody)
+		if res.StatusCode == http.StatusRequestTimeout || res.StatusCode == http.StatusGatewayTimeout {
+			return err
+		}
 		return fmt.Errorf("%w: %w", ErrRejected, err)
 	}
-	return err
+	if readErr != nil {
+		return fmt.Errorf("read response: %w", readErr)
+	}
+	if err := json.Unmarshal(resBody, reply); err != nil {
+		return fmt.Errorf("decode response: %w", err)
+	}
+	return nil
 }
-
-// Each request may take a while (long answers, high effort); setting the
-// timeout also lifts the Anthropic SDK's limit on non-streaming requests.
-const requestTimeout = 15 * time.Minute
 
 // NewClient builds the client for the provider named in the config.
 func NewClient(c config.GraderConfig) (Client, error) {
@@ -95,24 +129,20 @@ func NewClient(c config.GraderConfig) (Client, error) {
 		if c.Model == "" {
 			return nil, fmt.Errorf("[grader] model is required for provider anthropic")
 		}
-		opts := []aoption.RequestOption{aoption.WithAPIKey(c.APIKey),
-			aoption.WithRequestTimeout(requestTimeout), aoption.WithMaxRetries(0)}
-		if c.BaseURL != "" {
-			opts = append(opts, aoption.WithBaseURL(c.BaseURL))
+		endpoint, err := url.JoinPath(cmp.Or(c.BaseURL, defaultAnthropicBaseURL), "v1/messages")
+		if err != nil {
+			return nil, fmt.Errorf("[grader] base_url: %w", err)
 		}
-		return &anthropicClient{anthropic.NewClient(opts...), c}, nil
+		return &anthropicClient{endpoint, c}, nil
 	case "openai":
 		if c.Model == "" {
 			return nil, fmt.Errorf("[grader] model is required for provider openai")
 		}
-		opts := []ooption.RequestOption{ooption.WithRequestTimeout(requestTimeout), ooption.WithMaxRetries(0)}
-		if c.APIKey != "" { // local endpoints may need none
-			opts = append(opts, ooption.WithAPIKey(c.APIKey))
+		endpoint, err := url.JoinPath(cmp.Or(c.BaseURL, defaultOpenAIBaseURL), "chat/completions")
+		if err != nil {
+			return nil, fmt.Errorf("[grader] base_url: %w", err)
 		}
-		if c.BaseURL != "" {
-			opts = append(opts, ooption.WithBaseURL(c.BaseURL))
-		}
-		return &openaiClient{openai.NewClient(opts...), c}, nil
+		return &openaiClient{endpoint, c}, nil
 	case "fake":
 		return fakeClient{}, nil
 	case "":
@@ -124,36 +154,77 @@ func NewClient(c config.GraderConfig) (Client, error) {
 
 // anthropicClient uses the Anthropic Messages API.
 type anthropicClient struct {
-	api anthropic.Client
-	cfg config.GraderConfig
+	endpoint string
+	cfg      config.GraderConfig
+}
+
+type anthropicRequest struct {
+	Model        string             `json:"model"`
+	MaxTokens    int                `json:"max_tokens"`
+	System       []anthropicBlock   `json:"system"`
+	Messages     []anthropicMessage `json:"messages"`
+	OutputConfig struct {
+		Effort string `json:"effort"`
+	} `json:"output_config,omitzero"`
+}
+
+type anthropicMessage struct {
+	Role    string           `json:"role"`
+	Content []anthropicBlock `json:"content"`
+}
+
+// anthropicBlock is a block of content.
+type anthropicBlock struct {
+	Type         string `json:"type"`
+	Text         string `json:"text"` // only set if Type is "text"
+	CacheControl struct {
+		Type string `json:"type"`
+	} `json:"cache_control,omitzero"`
+}
+
+type anthropicReply struct {
+	Content     []anthropicBlock `json:"content"`
+	StopReason  string           `json:"stop_reason"`
+	StopDetails struct {
+		Category    string `json:"category"`
+		Explanation string `json:"explanation"`
+	} `json:"stop_details"`
+	Usage struct {
+		InputTokens              int64 `json:"input_tokens"`
+		CacheCreationInputTokens int64 `json:"cache_creation_input_tokens"`
+		CacheReadInputTokens     int64 `json:"cache_read_input_tokens"`
+		OutputTokens             int64 `json:"output_tokens"`
+	} `json:"usage"`
 }
 
 func (c *anthropicClient) Complete(ctx context.Context, r Request) (Reply, error) {
-	params := anthropic.MessageNewParams{
-		Model:        anthropic.Model(c.cfg.Model),
-		MaxTokens:    int64(c.cfg.MaxTokensPerCall),
-		System:       []anthropic.TextBlockParam{{Text: r.System}},
-		OutputConfig: anthropic.OutputConfigParam{Effort: anthropic.OutputConfigEffort(c.cfg.Effort)},
+	req := anthropicRequest{
+		Model:     c.cfg.Model,
+		MaxTokens: c.cfg.MaxTokensPerCall,
+		System:    []anthropicBlock{{Type: "text", Text: r.System}},
 	}
+	req.OutputConfig.Effort = c.cfg.Effort
 	for i, m := range r.Messages {
-		var content []anthropic.ContentBlockParamUnion
+		var content []anthropicBlock
 		if i == 0 && r.Context != "" {
 			// Cache everything up to here: the problems of a submission are
 			// graded one after another, so later ones reuse it.
-			content = append(content, anthropic.ContentBlockParamUnion{OfText: &anthropic.TextBlockParam{
-				Text: r.Context, CacheControl: anthropic.NewCacheControlEphemeralParam(),
-			}})
+			shared := anthropicBlock{Type: "text", Text: r.Context}
+			shared.CacheControl.Type = "ephemeral"
+			content = append(content, shared)
 		}
-		params.Messages = append(params.Messages, anthropic.MessageParam{
-			Role:    anthropic.MessageParamRole(m.Role),
-			Content: append(content, anthropic.NewTextBlock(m.Text)),
-		})
+		content = append(content, anthropicBlock{Type: "text", Text: m.Text})
+		req.Messages = append(req.Messages, anthropicMessage{m.Role, content})
 	}
-	var res *http.Response
-	msg, err := c.api.Messages.New(ctx, params, aoption.WithResponseInto(&res))
-	if err != nil {
-		return Reply{}, requestError(res, err)
+
+	header := http.Header{}
+	header.Set("X-Api-Key", c.cfg.APIKey)
+	header.Set("Anthropic-Version", anthropicVersion)
+	var msg anthropicReply
+	if err := postJSON(ctx, c.endpoint, header, req, &msg); err != nil {
+		return Reply{}, err
 	}
+
 	var text strings.Builder
 	for _, b := range msg.Content {
 		if b.Type == "text" {
@@ -165,13 +236,13 @@ func (c *anthropicClient) Complete(ctx context.Context, r Request) (Reply, error
 		CacheWriteTokens: msg.Usage.CacheCreationInputTokens, CacheReadTokens: msg.Usage.CacheReadInputTokens,
 	}}
 	switch msg.StopReason {
-	case anthropic.StopReasonRefusal:
+	case "refusal":
 		err := "model declined to grade"
 		if d := msg.StopDetails; d.Category != "" || d.Explanation != "" {
 			err += fmt.Sprintf(" (%s: %s)", d.Category, d.Explanation)
 		}
 		return reply, fmt.Errorf("%w: %s", ErrFinal, err)
-	case anthropic.StopReasonMaxTokens:
+	case "max_tokens":
 		return reply, fmt.Errorf("%w: response hit the token limit (%d); raise [grader] max_tokens_per_call", ErrFinal, c.cfg.MaxTokensPerCall)
 	}
 	return reply, nil
@@ -179,32 +250,59 @@ func (c *anthropicClient) Complete(ctx context.Context, r Request) (Reply, error
 
 // openaiClient uses any OpenAI-compatible Chat Completions endpoint.
 type openaiClient struct {
-	api openai.Client
-	cfg config.GraderConfig
+	endpoint string
+	cfg      config.GraderConfig
+}
+
+type openaiRequest struct {
+	Model               string          `json:"model"`
+	MaxCompletionTokens int             `json:"max_completion_tokens"`
+	ReasoningEffort     string          `json:"reasoning_effort,omitzero"`
+	Messages            []openaiMessage `json:"messages"`
+}
+
+type openaiMessage struct {
+	Role    string `json:"role"`
+	Content string `json:"content"`
+}
+
+type openaiReply struct {
+	Choices []struct {
+		FinishReason string        `json:"finish_reason"`
+		Message      openaiMessage `json:"message"`
+	} `json:"choices"`
+	Usage struct {
+		PromptTokens        int64 `json:"prompt_tokens"`
+		CompletionTokens    int64 `json:"completion_tokens"`
+		PromptTokensDetails struct {
+			CachedTokens int64 `json:"cached_tokens"`
+		} `json:"prompt_tokens_details"`
+	} `json:"usage"`
 }
 
 func (c *openaiClient) Complete(ctx context.Context, r Request) (Reply, error) {
-	params := openai.ChatCompletionNewParams{
-		Model:               shared.ChatModel(c.cfg.Model),
-		MaxCompletionTokens: openai.Int(int64(c.cfg.MaxTokensPerCall)),
-		ReasoningEffort:     shared.ReasoningEffort(c.cfg.Effort),
-		Messages:            []openai.ChatCompletionMessageParamUnion{openai.SystemMessage(r.System)},
+	req := openaiRequest{
+		Model:               c.cfg.Model,
+		MaxCompletionTokens: c.cfg.MaxTokensPerCall,
+		ReasoningEffort:     c.cfg.Effort,
+		Messages:            []openaiMessage{{"system", r.System}},
 	}
 	for i, m := range r.Messages {
 		if i == 0 {
 			m.Text = r.Context + m.Text // OpenAI caches shared prefixes by itself
 		}
-		if m.Role == "assistant" {
-			params.Messages = append(params.Messages, openai.AssistantMessage(m.Text))
-		} else {
-			params.Messages = append(params.Messages, openai.UserMessage(m.Text))
-		}
+		req.Messages = append(req.Messages, openaiMessage{m.Role, m.Text})
 	}
-	var res *http.Response
-	resp, err := c.api.Chat.Completions.New(ctx, params, ooption.WithResponseInto(&res))
-	if err != nil {
-		return Reply{}, requestError(res, err)
+
+	header := http.Header{}
+	if c.cfg.APIKey != "" { // local endpoints may need none
+		header.Set("Authorization", "Bearer "+c.cfg.APIKey)
 	}
+	var resp openaiReply
+	if err := postJSON(ctx, c.endpoint, header, req, &resp); err != nil {
+		return Reply{}, err
+	}
+
 	cached := resp.Usage.PromptTokensDetails.CachedTokens
 	reply := Reply{Usage: Usage{
 		InputTokens: resp.Usage.PromptTokens - cached, CacheReadTokens: cached,

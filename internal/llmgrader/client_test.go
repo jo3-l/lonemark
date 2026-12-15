@@ -99,6 +99,65 @@ func TestPromptCaching(t *testing.T) {
 	}
 }
 
+// The fake servers of the other tests accept any request, so check all of it here.
+func TestClientRequests(t *testing.T) {
+	req := Request{System: "sys", Context: "ctx ", Messages: []Message{{"user", "q"}, {"assistant", "a"}, {"user", "again"}}}
+	const (
+		anthropicMessages = `"system":[{"type":"text","text":"sys"}],"messages":[` +
+			`{"role":"user","content":[{"type":"text","text":"ctx ","cache_control":{"type":"ephemeral"}},{"type":"text","text":"q"}]},` +
+			`{"role":"assistant","content":[{"type":"text","text":"a"}]},` +
+			`{"role":"user","content":[{"type":"text","text":"again"}]}]`
+		openaiMessages = `"messages":[{"role":"system","content":"sys"},{"role":"user","content":"ctx q"},` +
+			`{"role":"assistant","content":"a"},{"role":"user","content":"again"}]`
+	)
+	tests := []struct {
+		name, provider, basePath, apiKey, effort string
+		wantPath                                 string
+		wantHeader                               map[string]string
+		wantBody                                 string
+	}{
+		{"all settings", "anthropic", "", "key", "high", "/v1/messages",
+			map[string]string{"X-Api-Key": "key", "Anthropic-Version": "2023-06-01", "Content-Type": "application/json"},
+			`{"model":"m","max_tokens":100,` + anthropicMessages + `,"output_config":{"effort":"high"}}`},
+		{"no effort, base path", "anthropic", "/proxy/", "key", "", "/proxy/v1/messages",
+			map[string]string{"X-Api-Key": "key"},
+			`{"model":"m","max_tokens":100,` + anthropicMessages + `}`},
+		{"all settings", "openai", "/v1", "key", "high", "/v1/chat/completions",
+			map[string]string{"Authorization": "Bearer key", "Content-Type": "application/json"},
+			`{"model":"m","max_completion_tokens":100,"reasoning_effort":"high",` + openaiMessages + `}`},
+		{"no key or effort, trailing slash", "openai", "/v1/", "", "", "/v1/chat/completions",
+			map[string]string{"Authorization": ""},
+			`{"model":"m","max_completion_tokens":100,` + openaiMessages + `}`},
+	}
+	for _, tc := range tests {
+		t.Run(tc.provider+" "+tc.name, func(t *testing.T) {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.Method != http.MethodPost || r.URL.Path != tc.wantPath {
+					t.Errorf("sent %s %s, want POST %s", r.Method, r.URL.Path, tc.wantPath)
+				}
+				for name, want := range tc.wantHeader {
+					if got := r.Header.Get(name); got != want {
+						t.Errorf("%s = %q, want %q", name, got, want)
+					}
+				}
+				if got, _ := io.ReadAll(r.Body); string(got) != tc.wantBody {
+					t.Errorf("body = %s\nwant %s", got, tc.wantBody)
+				}
+				io.WriteString(w, `{"choices":[{}]}`)
+			}))
+			defer srv.Close()
+			c, err := NewClient(config.GraderConfig{Provider: tc.provider, Model: "m", APIKey: tc.apiKey,
+				BaseURL: srv.URL + tc.basePath, Effort: tc.effort, MaxTokensPerCall: 100})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := c.Complete(context.Background(), req); err != nil {
+				t.Error(err)
+			}
+		})
+	}
+}
+
 // Every Complete must send exactly one request, and say whether a failure
 // was free, may have been billed, or would repeat.
 func TestClientErrors(t *testing.T) {
@@ -144,6 +203,9 @@ func TestClientErrors(t *testing.T) {
 			reply, err := c.Complete(context.Background(), Request{Messages: []Message{{"user", "hi"}}})
 			if err == nil || errors.Is(err, ErrRejected) != (tc.want == ErrRejected) || errors.Is(err, ErrFinal) != (tc.want == ErrFinal) {
 				t.Errorf("error = %v, want kind %v", err, tc.want)
+			}
+			if strings.Contains(tc.body, "slow down") && !strings.Contains(err.Error(), "slow down") {
+				t.Errorf("error = %v, want the API's message in it", err)
 			}
 			if requests != 1 {
 				t.Errorf("sent %d requests, want 1", requests)
