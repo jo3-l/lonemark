@@ -27,8 +27,8 @@ const usage = `usage:
 options for both:
   -dir folder      the benchmark folder (default "benchmark")
   -trials n        how many times to grade each problem (default 1)
-  -parallel n      how many LLM calls to make at once (default 1)
   -max-spend usd   stop before spending more than this many US dollars (default 5)
+  -no-cache        always make a new LLM request instead of using a saved reply
 options for run:
   -baseline run    compare with an earlier run, e.g. "opus-5.5-20261214-203015"
   -only regexp     grade only the matching problems, e.g. "pmath348-a8 3"
@@ -42,7 +42,7 @@ The benchmark folder contains:
   assignments/<name>.typ    the answers that were handed in
   runs/<run>.json           the results of a run
   runs/<run>.typ            the same as a readable report
-  replies.jsonl             every LLM reply; asking the same thing again is free
+  replies.jsonl             every LLM reply; asking the same thing again is free without -no-cache
 
 To keep the API key out of the model files, set $LONEMARK_BENCH_API_KEY instead.
 `
@@ -92,20 +92,20 @@ func newFlagSet(cmd string) *flag.FlagSet {
 type gradingOptions struct {
 	dir, model string
 	trials     int
-	parallel   int
 	maxSpend   float64
+	noCache    bool
 }
 
 func (o *gradingOptions) addFlags(flags *flag.FlagSet) {
 	flags.StringVar(&o.dir, "dir", "benchmark", "")
 	flags.StringVar(&o.model, "model", "", "")
 	flags.IntVar(&o.trials, "trials", 1, "")
-	flags.IntVar(&o.parallel, "parallel", 1, "")
 	flags.Float64Var(&o.maxSpend, "max-spend", 5, "")
+	flags.BoolVar(&o.noCache, "no-cache", false, "")
 }
 
 func (o *gradingOptions) valid() bool {
-	return o.model != "" && o.trials >= 1 && o.parallel >= 1
+	return o.model != "" && o.trials >= 1
 }
 
 // newGrader returns the chosen model and a grader for it.
@@ -117,7 +117,7 @@ func (o *gradingOptions) newGrader() (*graderbench.Model, *graderbench.Grader, e
 	if key := os.Getenv(apiKeyVar); key != "" {
 		model.Grader.APIKey = key
 	}
-	grader, err := graderbench.NewGrader(model, filepath.Join(o.dir, "replies.jsonl"), o.maxSpend, os.Stderr)
+	grader, err := graderbench.NewGrader(model, filepath.Join(o.dir, "replies.jsonl"), o.noCache, o.maxSpend, os.Stderr)
 	return model, grader, err
 }
 
@@ -178,9 +178,13 @@ func runBenchmark(ctx context.Context, args []string) error {
 	}
 
 	started := time.Now()
-	results, err := grader.Grade(ctx, client, problems, options.trials, options.parallel)
+	results, err := grader.Grade(ctx, client, problems, options.trials)
 	if err != nil {
-		return fmt.Errorf("%w (finished replies are saved; run the same command to continue)", err)
+		howToContinue := "run the same command to continue"
+		if options.noCache {
+			howToContinue = "to continue, run the same command without -no-cache"
+		}
+		return fmt.Errorf("%w (finished replies are saved; %s)", err, howToContinue)
 	}
 	run := graderbench.NewRun(model, started, results)
 	if err := run.Save(runsDir); err != nil {
@@ -228,7 +232,7 @@ func gradeAssignment(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
-	results, err := grader.Grade(ctx, client, problems, options.trials, options.parallel)
+	results, err := grader.Grade(ctx, client, problems, options.trials)
 	if err != nil {
 		return err
 	}

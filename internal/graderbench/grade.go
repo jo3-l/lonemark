@@ -57,6 +57,10 @@ type Trial struct {
 // ErrOverBudget means that the next LLM call could exceed the spending limit.
 var ErrOverBudget = errors.New("stopped to stay within the spending limit")
 
+// maxParallelCalls is how many LLM calls a Grader makes at once.
+// TODO: tune this value?
+const maxParallelCalls = 8
+
 // Grader grades answers with one model. It saves every reply, and reuses them
 // instead of asking again.
 type Grader struct {
@@ -81,15 +85,20 @@ type savedReply struct {
 }
 
 // NewGrader returns a grader that saves replies in the file at repliesCachePath, and
-// writes a line to progress for each new one.
+// writes a line to progress for each new one. If noCache is set, it ignores the replies
+// already in the file, and the new ones replace them for later graders.
 //
 // It spends at most maxSpendUSD. Finished calls count at their actual cost, from
 // the token usage that the provider reports. A new call is made only if the most it
 // can cost still fits.
-func NewGrader(model *Model, repliesCachePath string, maxSpendUSD float64, progress io.Writer) (*Grader, error) {
-	replies, err := loadReplies(repliesCachePath)
-	if err != nil {
-		return nil, err
+func NewGrader(model *Model, repliesCachePath string, noCache bool, maxSpendUSD float64, progress io.Writer) (*Grader, error) {
+	replies := map[string]savedReply{}
+	if !noCache {
+		var err error
+		replies, err = loadReplies(repliesCachePath)
+		if err != nil {
+			return nil, err
+		}
 	}
 	return &Grader{
 		model: model, replies: replies, repliesCachePath: repliesCachePath,
@@ -97,6 +106,8 @@ func NewGrader(model *Model, repliesCachePath string, maxSpendUSD float64, progr
 	}, nil
 }
 
+// loadReplies returns the replies in the file at path by key. If a key occurs more than
+// once, the last reply counts.
 func loadReplies(path string) (map[string]savedReply, error) {
 	replies := map[string]savedReply{}
 	content, err := os.ReadFile(path)
@@ -155,9 +166,9 @@ func (g *Grader) DryRun(problems []*Problem, trials int) (callCount int, maxCost
 	return len(calls), maxCostUSD
 }
 
-// Grade grades each problem the given number of times, making up to parallel LLM
-// calls at once. If it fails, calling it again continues where it stopped.
-func (g *Grader) Grade(ctx context.Context, client llmgrader.Client, problems []*Problem, trials, parallel int) ([]Result, error) {
+// Grade grades each problem the given number of times. If it fails, calling it again
+// continues where it stopped.
+func (g *Grader) Grade(ctx context.Context, client llmgrader.Client, problems []*Problem, trials int) ([]Result, error) {
 	problemsByAssignment := map[*pastAssignment][]*Problem{}
 	for _, p := range problems {
 		problemsByAssignment[p.assignment] = append(problemsByAssignment[p.assignment], p)
@@ -166,7 +177,7 @@ func (g *Grader) Grade(ctx context.Context, client llmgrader.Client, problems []
 	// caching. The assignments themselves are graded one after another.
 	for _, assignmentProblems := range problemsByAssignment {
 		calls := g.unsavedCalls(assignmentProblems, trials)
-		err := g.makeCalls(ctx, client, calls, parallel)
+		err := g.makeCalls(ctx, client, calls)
 		if err != nil {
 			return nil, err
 		}
@@ -187,9 +198,9 @@ func (g *Grader) Grade(ctx context.Context, client llmgrader.Client, problems []
 	return results, nil
 }
 
-// makeCalls makes the calls for one assignment in batches of up to parallel, and
-// saves the replies after each batch.
-func (g *Grader) makeCalls(ctx context.Context, client llmgrader.Client, calls []call, parallel int) error {
+// makeCalls makes the calls for one assignment in batches, and saves the replies after
+// each batch.
+func (g *Grader) makeCalls(ctx context.Context, client llmgrader.Client, calls []call) error {
 	// The first call is made alone. It puts the submission in the LLM's prompt cache,
 	// which makes the other calls cheaper.
 	maxBatchSize := 1
@@ -203,7 +214,7 @@ func (g *Grader) makeCalls(ctx context.Context, client llmgrader.Client, calls [
 			return err
 		}
 		calls = calls[len(batch):]
-		maxBatchSize = parallel
+		maxBatchSize = maxParallelCalls
 	}
 	return nil
 }

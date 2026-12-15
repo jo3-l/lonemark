@@ -23,7 +23,7 @@ bench *args:
 # Grade the whole benchmark 3 times with a model, for up to $6. Add -baseline <run> to compare, or -dry-run.
 [positional-arguments]
 bench-all model *args:
-    @go run ./cmd/lonemark-bench run -trials 3 -max-spend 6 -parallel 8 -model "$@"
+    @go run ./cmd/lonemark-bench run -trials 3 -max-spend 6 -model "$@"
 
 # Update the built-in copy of typst-common from a checkout.
 sync-typst-common from="../typst-common":
