@@ -16,7 +16,13 @@ Most of the code in this project was written by Opus 5.5. However, we then caref
 
 ## Installation and usage
 
-To get Lonemark, ensure you have recent installations of Typst and Go and invoke `go install github.com/jo3-l/lonemark/cmd/lonemark`. Then run `lonemark`, which creates a SQLite database and configuration file in ~/.lonemark on first run and then spins up a local webserver.
+To get Lonemark, ensure you have recent installations of Typst and Go and invoke
+
+```
+go install github.com/jo3-l/lonemark/cmd/lonemark
+```
+
+Then run `lonemark`, which automatically sets up a SQLite database and configuration file in ~/.lonemark on first run and then spins up a local webserver.
 
 **Managing courses and problem sets.** There is an admin interface accessible by appending `/admin` to the base webpage URL. If you'd like to use your LLM to help write and assign problems instead, follow the instructions under "Connect an agent" in the admin view to set up the Lonemark MCP server (`lonemark mcp`).
 
