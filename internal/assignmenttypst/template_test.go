@@ -25,7 +25,7 @@ func testAssignment() *db.Assignment {
 func TestTemplateRoundTrip(t *testing.T) {
 	a := testAssignment()
 	tpl := Template(a)
-	if !strings.HasPrefix(tpl, importLine+"\n#show: assignment.with(course: \"CS 341\", num: 3)\n") {
+	if !strings.HasPrefix(tpl, importLines+"\n#show: assignment.with(course: \"CS 341\", num: 3)\n") {
 		t.Fatalf("unexpected header:\n%s", tpl)
 	}
 	s, err := CutAnswers(a, tpl)
@@ -37,7 +37,7 @@ func TestTemplateRoundTrip(t *testing.T) {
 			t.Errorf("template answer %s should be empty, got %q", id, ans)
 		}
 	}
-	if s.Preamble != importLine+"\n"+headerLine(a) {
+	if s.Preamble != importLines+"\n"+headerLine(a) {
 		t.Errorf("preamble = %q", s.Preamble)
 	}
 }
@@ -96,7 +96,7 @@ func TestCutAnswers(t *testing.T) {
 				return strings.Replace(s, "\n\n#problem[1]", "\n#let lem = 1\n\n#problem[1]", 1)
 			},
 			answers:  map[string]string{"1": "", "2(a)": "", "2(b)": ""},
-			preamble: importLine + "\n#show: assignment.with(course: \"CS 341\", num: 3)\n#let lem = 1",
+			preamble: importLines + "\n#show: assignment.with(course: \"CS 341\", num: 3)\n#let lem = 1",
 		},
 		{
 			name:    "whitespace-only solution is empty",

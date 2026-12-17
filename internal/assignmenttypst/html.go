@@ -18,7 +18,7 @@ import (
 )
 
 // htmlHeader begins a document made of snippets (see RenderSnippets).
-const htmlHeader = importLine + "; #show: assignment"
+const htmlHeader = importLines + "\n#show: assignment"
 
 //go:embed assignment-template-html.typ
 var assignmentTemplateHTML []byte

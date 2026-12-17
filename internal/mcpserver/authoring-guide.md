@@ -45,8 +45,8 @@ Each problem has:
 - Math uses Typst syntax: `$sum_(i=1)^n a_i$`, `$integral_X f dif mu$`,
   `$cal(A)$`, `$floor(log_2 n)$`. In math, write a literal slash as `\/` if you
   don't want a fraction (`$n\/2$`).
-- Functions from `typst-common/assignment-template.typ` (`lemma`, `proof`, ...) are
-  available. `prelude.typ` macros are not imported in the template, so don't use them in statements.
+- Functions from `typst-common/assignment-template.typ` (`lemma`, `proof`, ...) and
+  macros from `typst-common/prelude.typ` (`implies`, `dv`, `cdots`, ...) are available.
 - Figures: add the file to the assignment and use
   `#image("heap.svg", width: 40%)`. SVG and PNG both work.
 - Keep `[` and `]` balanced. The statement is wrapped in `#problem[id][...]`.
@@ -98,6 +98,7 @@ The downloaded template is generated from the assignment:
 
 ```typst
 #import "typst-common/assignment-template.typ": *
+#import "typst-common/prelude.typ": *
 #show: assignment.with(course: "CS 341", num: 3)
 
 #problem[1][

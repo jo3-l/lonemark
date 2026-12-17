@@ -9,8 +9,10 @@ import (
 	"github.com/jo3-l/lonemark/internal/db"
 )
 
-// importLine is the first line of every generated template.
-const importLine = `#import "typst-common/assignment-template.typ": *`
+// importLines begin every generated template. They import the assignment
+// template and the prelude's macros.
+const importLines = `#import "typst-common/assignment-template.typ": *
+#import "typst-common/prelude.typ": *`
 
 // EmptySolution is the answer placeholder after each problem block.
 const EmptySolution = "#solution[\n\n]"
@@ -18,7 +20,7 @@ const EmptySolution = "#solution[\n\n]"
 // Template generates a handout file for assignment a with solutions to be filled in.
 func Template(a *db.Assignment) string {
 	var b strings.Builder
-	b.WriteString(importLine + "\n")
+	b.WriteString(importLines + "\n")
 	b.WriteString(headerLine(a) + "\n")
 	for _, p := range a.Problems {
 		b.WriteString("\n" + problemBlock(p) + "\n\n" + EmptySolution + "\n")
