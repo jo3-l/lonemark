@@ -23,7 +23,7 @@ func Template(a *db.Assignment) string {
 	b.WriteString(importLines + "\n")
 	b.WriteString(headerLine(a) + "\n")
 	for _, p := range a.Problems {
-		b.WriteString("\n" + problemBlock(p) + "\n\n" + EmptySolution + "\n")
+		b.WriteString("\n" + problemBlock(p) + "\n" + EmptySolution + "\n")
 	}
 	return b.String()
 }
