@@ -19,8 +19,7 @@
   </div>
 </section>
 
-{{if and .Notice.Err (not .Open)}}<section class="card"><div class="err" style="white-space:pre-wrap">{{.Notice.Err}}</div></section>
-{{end}}
+{{if and .Notice.Err (not .Open)}}{{template "upload-outcome" .}}{{end}}
 {{range .Problems}}
 <article class="card" id="{{.Anchor}}">
   <div class="ch">
@@ -52,18 +51,52 @@
 
 {{if .Open}}
 <section class="card" id="submit">
-<div class="ch"><h2>Submit</h2>{{if .SubmittedAt}}<span class="meta">Last submitted {{.SubmittedAt}}</span>{{end}}</div>
-<form class="up" method="post" action="{{.SubmitHref}}" enctype="multipart/form-data">
-  <label for="files">Upload your filled-in template, a .typ file. If it uses images of your own, keep them in the same folder and select them all together. Uploading again replaces your submission.</label>
-  <input id="files" name="files" type="file" multiple accept="{{.UploadTypes}}" required>
-  <button type="submit">Upload</button>
-</form>
-{{if .Notice.Err}}<div class="err" style="white-space:pre-wrap">{{.Notice.Err}}</div>{{end}}
-{{if .Notice.OK}}<p class="ok">Submitted {{.SubmittedAt}}.</p>{{end}}
+<div class="ch"><h2>Submit</h2>{{if .SubmittedAt}}<span class="pill done">Submitted {{.SubmittedAt}}</span>{{else}}<span class="pill">Not submitted yet</span>{{end}}</div>
+{{template "upload-outcome" .}}
+{{if .Notice.OK}}<div class="hair"></div>
+<details class="again"><summary class="btn2">Upload a new version</summary>{{template "upload-form" .}}</details>
+{{else}}{{template "upload-form" .}}{{end}}
 </section>
 {{end}}
 
 <script type="module">
+// After a failed upload the page reloads at the top, away from the outcome.
+const outcome = document.querySelector('.outcome');
+if (outcome) {
+  outcome.scrollIntoView({block: 'center'});
+  outcome.focus({preventScroll: true});
+}
+
+// List the chosen files, and show that the upload is being checked once it's sent.
+const form = document.querySelector('.submit-form');
+if (form) {
+  const input = form.elements.files, button = form.querySelector('button');
+  input.addEventListener('change', () => {
+    const files = [...input.files];
+    form.querySelector('.pick-hint').hidden = files.length > 0;
+    form.querySelector('.pick label').textContent = files.length ? 'Change files' : 'Choose files';
+    form.querySelector('.pick-list').replaceChildren(...files.map((file) => {
+      const size = document.createElement('span');
+      size.textContent = `${Math.ceil(file.size / 1024)} KB`;
+      const item = document.createElement('li');
+      item.append(file.name, size);
+      return item;
+    }));
+  });
+  const showChecking = (checking) => {
+    form.classList.toggle('busy', checking);
+    button.disabled = checking;
+    button.textContent = checking ? 'Checking…' : 'Submit';
+    const status = form.querySelector('.checking');
+    status.hidden = !checking;
+    const typ = [...input.files].find((file) => file.name.toLowerCase().endsWith('.typ'));
+    status.querySelector('span').textContent = checking ? `Compiling ${typ?.name ?? 'your files'}. This can take a few seconds.` : '';
+  };
+  form.addEventListener('submit', () => showChecking(true));
+  // Going back to this page can restore it as it was while the upload was being checked.
+  addEventListener('pageshow', () => showChecking(false));
+}
+
 // Click a comment to emphasize its highlight in the answer (and vice versa).
 function toggle(e) {
   const clicked = e.target.closest('.cm[data-c], mark[data-c]');
@@ -83,3 +116,40 @@ document.addEventListener('keydown', (e) => {
 });
 </script>
 {{template "foot" .}}{{end}}
+
+{{define "upload-outcome"}}
+{{with .Notice.Err}}
+<div class="outcome bad" role="alert" tabindex="-1">
+  <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 7.5v5.5"/><path d="M12 16.5h.01"/></svg>
+  <div>
+    <strong>{{.Heading}}</strong>
+    <p>{{.Message}}</p>
+    {{if .Details}}<pre>{{.Details}}</pre>{{end}}
+    {{if .LinkTemplate}}<a href="{{$.TemplateHref}}">Download the template to compare</a>{{end}}
+  </div>
+</div>
+{{else}}{{if .Notice.OK}}
+<div class="outcome good" role="status" tabindex="-1">
+  <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="m8 12.5 2.8 2.8L16.5 9.5"/></svg>
+  <div>
+    <strong>Submission received</strong>
+    <p>It will be graded after the deadline.</p>
+    {{with .Problems}}<a href="#{{(index . 0).Anchor}}">Review your answers ↑</a>{{end}}
+  </div>
+</div>
+{{end}}{{end}}
+{{end}}
+
+{{define "upload-form"}}
+<form class="submit-form" method="post" action="{{.SubmitHref}}" enctype="multipart/form-data">
+  <div class="pick">
+    <input id="files" name="files" type="file" multiple accept="{{.UploadTypes}}" required>
+    <div class="pick-row"><label class="btn2" for="files">Choose files</label><span class="pick-hint">Your filled-in template (.typ) and any images it uses</span></div>
+    <ul class="pick-list"></ul>
+  </div>
+  <div class="go">
+    <button type="submit">Submit</button>
+    <div class="checking" role="status" hidden><span></span><div class="track"><div></div></div></div>
+  </div>
+</form>
+{{end}}

@@ -12,6 +12,7 @@ import (
 	"path"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/jo3-l/lonemark/internal/assignmenttypst"
 	"github.com/jo3-l/lonemark/internal/db"
@@ -79,7 +80,12 @@ func (s *Server) submit(w http.ResponseWriter, r *http.Request) {
 	}
 	receivedAt := s.Now()
 	if !receivedAt.Before(a.Due) {
-		s.showAssignment(w, r, a, http.StatusUnprocessableEntity, uploadNotice{Err: "Submissions closed at the deadline."})
+		previous, err := s.db.LatestSubmission(a.Key())
+		if err != nil {
+			s.serverError(w, err)
+			return
+		}
+		s.showAssignment(w, r, a, http.StatusUnprocessableEntity, uploadNotice{Err: lateUploadError(receivedAt.Sub(a.Due), previous)})
 		return
 	}
 	figures, err := s.db.AssignmentFiles(a.Key())
@@ -88,48 +94,80 @@ func (s *Server) submit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, maxUploadBytes)
-	up, err := s.checkUpload(r, a, figures)
-	if err == nil {
-		_, err = s.db.SaveSubmission(a.Key(), up, receivedAt)
+	up, uploadErr := s.checkUpload(r, a, figures)
+	if uploadErr != nil {
+		s.showAssignment(w, r, a, http.StatusUnprocessableEntity, uploadNotice{Err: uploadErr})
+		return
 	}
-	if err != nil {
-		s.showAssignment(w, r, a, http.StatusUnprocessableEntity, uploadNotice{Err: err.Error()})
+	if _, err := s.db.SaveSubmission(a.Key(), up, receivedAt); err != nil {
+		s.serverError(w, err)
 		return
 	}
 	http.Redirect(w, r, assignmentHref(a)+"?ok#submit", http.StatusSeeOther)
 }
 
+// uploadError is why an upload was refused.
+type uploadError struct {
+	Heading      string
+	Message      string
+	Details      string // shown preformatted, such as a compiler error
+	LinkTemplate bool   // whether to offer the template, to compare the upload with
+}
+
+func lateUploadError(late time.Duration, previous *db.Submission) *uploadError {
+	e := &uploadError{
+		Heading: "Not submitted: the deadline has passed",
+		Message: fmt.Sprintf("Submissions closed %s before your upload.", formatDuration(late)),
+	}
+	if previous != nil {
+		e.Message += fmt.Sprintf(" Your previous submission from %s will be the one that is graded.", formatTime(previous.SubmittedAt))
+	}
+	return e
+}
+
 // checkUpload reads and validates an upload. figures are the assignment's,
 // which answers may use.
-func (s *Server) checkUpload(r *http.Request, a *db.Assignment, figures map[string][]byte) (*db.SubmissionContent, error) {
+func (s *Server) checkUpload(r *http.Request, a *db.Assignment, figures map[string][]byte) (*db.SubmissionContent, *uploadError) {
 	err := r.ParseMultipartForm(maxUploadBytes)
 	if tooLarge := (*http.MaxBytesError)(nil); errors.As(err, &tooLarge) {
-		return nil, fmt.Errorf("The files are too large; the limit is %d MB in total.", maxUploadBytes>>20)
+		return nil, &uploadError{
+			Heading: "Not submitted: the files are too large",
+			Message: fmt.Sprintf("The limit is %d MB in total.", maxUploadBytes>>20),
+		}
 	}
 	if err != nil {
-		return nil, fmt.Errorf("Upload failed: %v.", err)
+		return nil, &uploadError{Heading: "Not submitted: the upload failed", Message: sentence(err)}
 	}
 	up, err := readUpload(r.MultipartForm.File["files"])
 	if err != nil {
-		return nil, capitalize(err)
+		return nil, &uploadError{Heading: "Not submitted", Message: sentence(err)}
 	}
 	up.Answers, err = assignmenttypst.CutAnswers(a, up.Source)
 	if err != nil {
-		return nil, capitalize(err)
+		return nil, &uploadError{
+			Heading:      "Not submitted: your .typ file doesn't match the template",
+			Message:      sentence(err) + " Please do not change any of the #problem[] markers; they must match the template exactly.",
+			LinkTemplate: true,
+		}
 	}
 	_, err = s.typst.RenderHTML(r.Context(), typst.Job{
 		Source: up.Source,
 		Files:  mergeFiles(figures, up.Files),
 	})
 	if err != nil {
-		return nil, fmt.Errorf("It doesn't compile:\n%v", err)
+		return nil, &uploadError{
+			Heading: "Not submitted: your .typ file doesn't compile",
+			Message: "Fix the error below and upload again.",
+			Details: err.Error(),
+		}
 	}
 	return up, nil
 }
 
-func capitalize(err error) error {
+// sentence capitalizes err's message and ends it with a period.
+func sentence(err error) string {
 	msg := err.Error()
-	return fmt.Errorf("%s%s.", strings.ToUpper(msg[:1]), msg[1:])
+	return strings.ToUpper(msg[:1]) + msg[1:] + "."
 }
 
 // maxSource limits the .typ, which is sent whole with every LLM call.

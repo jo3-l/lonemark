@@ -164,7 +164,7 @@ func TestSubmitAcrossDeadline(t *testing.T) {
 		t.Errorf("before the deadline: status %d: %s", w.Code, w.Body)
 	}
 	w := site.submit("Too late.")
-	if w.Code != http.StatusUnprocessableEntity || !strings.Contains(w.Body.String(), "Submissions closed") {
+	if w.Code != http.StatusUnprocessableEntity || !strings.Contains(w.Body.String(), "Your previous submission from") {
 		t.Errorf("after the deadline: status %d: %s", w.Code, w.Body)
 	}
 	latest, err := site.db.LatestSubmission("c/a")

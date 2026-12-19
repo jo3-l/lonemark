@@ -41,16 +41,19 @@ func formatPercent(score, points float64) string {
 func formatDue(t time.Time) string  { return t.Local().Format("Mon Jan 2, 15:04") }
 func formatTime(t time.Time) string { return t.Local().Format("Jan 2, 15:04") }
 
-func timeLeft(d time.Duration) string {
+func timeLeft(d time.Duration) string { return formatDuration(d) + " left" }
+
+// formatDuration prints d roughly, as "5 min", "3 hours" or "2 days".
+func formatDuration(d time.Duration) string {
 	switch {
 	case d < time.Hour:
-		return fmt.Sprintf("%d min left", int(d.Minutes())+1)
+		return fmt.Sprintf("%d min", int(d.Minutes())+1)
 	case d < 48*time.Hour:
 		if h := int(d.Hours()); h != 1 {
-			return fmt.Sprintf("%d hours left", h)
+			return fmt.Sprintf("%d hours", h)
 		}
-		return "1 hour left"
+		return "1 hour"
 	default:
-		return fmt.Sprintf("%d days left", int(d.Hours()/24))
+		return fmt.Sprintf("%d days", int(d.Hours()/24))
 	}
 }
