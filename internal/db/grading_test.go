@@ -3,6 +3,7 @@ package db
 import (
 	"errors"
 	"reflect"
+	"slices"
 	"testing"
 	"time"
 )
@@ -120,4 +121,40 @@ func TestGradingState(t *testing.T) {
 	if latest, err := d.LatestSubmission("c/a"); err != nil || latest == nil {
 		t.Errorf("latest submission = %v, %v; it should remain", latest, err)
 	}
+}
+
+func TestResultsNotifications(t *testing.T) {
+	d := openTest(t)
+	addTestAssignment(t, d)
+	if err := d.MarkNotified("c/a", "ntfy"); err == nil {
+		t.Error("marked a notification before grading started")
+	}
+	st := &AssignmentGradingState{GradingStartedAt: t0, ScheduledReturnAt: t0}
+	if err := d.StartGrading("c/a", st); err != nil {
+		t.Fatal(err)
+	}
+	notified := func(want ...string) {
+		t.Helper()
+		got, err := d.NotifiedChannels("c/a")
+		slices.Sort(got)
+		if err != nil || !slices.Equal(got, want) {
+			t.Fatalf("NotifiedChannels = %v, %v; want %v", got, err, want)
+		}
+	}
+	notified()
+	for _, channel := range []string{"ntfy", "desktop", "ntfy"} {
+		if err := d.MarkNotified("c/a", channel); err != nil {
+			t.Fatal(err)
+		}
+	}
+	notified("desktop", "ntfy")
+
+	// Regrading forgets the notifications.
+	if _, err := d.DeleteGradingState("c/a"); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.StartGrading("c/a", st); err != nil {
+		t.Fatal(err)
+	}
+	notified()
 }

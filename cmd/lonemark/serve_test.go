@@ -13,6 +13,7 @@ import (
 	"github.com/jo3-l/lonemark/internal/config"
 	"github.com/jo3-l/lonemark/internal/db"
 	"github.com/jo3-l/lonemark/internal/llmgrader"
+	"github.com/jo3-l/lonemark/internal/notify"
 )
 
 func TestStoppingWaitsForRequests(t *testing.T) {
@@ -35,10 +36,12 @@ func TestStoppingWaitsForRequests(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer d.Close()
-	grader := llmgrader.NewWorker(d, &config.Config{}, log.New(io.Discard, "", 0), io.Discard)
+	logger := log.New(io.Discard, "", 0)
+	grader := llmgrader.NewWorker(d, &config.Config{}, logger, io.Discard)
+	notifier := notify.NewResultsNotifier(d, config.NotifyConfig{}, logger)
 
 	stopped := make(chan error, 1)
-	go func() { stopped <- runUntilSignal(ln, handler, grader) }()
+	go func() { stopped <- runUntilSignal(ln, handler, grader, notifier) }()
 	body := make(chan string, 1)
 	go func() {
 		resp, err := http.Get("http://" + ln.Addr().String())

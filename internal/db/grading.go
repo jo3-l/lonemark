@@ -208,8 +208,38 @@ func (d *DB) SaveProblemResult(assignmentKey, problemID string, result *ProblemR
 	return nil
 }
 
+// NotifiedChannels returns the notification channels that have handled an
+// assignment's returned results.
+func (d *DB) NotifiedChannels(assignmentKey string) ([]string, error) {
+	rows, err := d.conn.Query(`SELECT channel FROM results_notifications WHERE assignment_id = ?`, assignmentKey)
+	if err != nil {
+		return nil, fmt.Errorf("reading the notifications of %s: %w", assignmentKey, err)
+	}
+	defer rows.Close()
+	var channels []string
+	for rows.Next() {
+		var channel string
+		if err := rows.Scan(&channel); err != nil {
+			return nil, err
+		}
+		channels = append(channels, channel)
+	}
+	return channels, rows.Err()
+}
+
+// MarkNotified records that a notification channel has handled an
+// assignment's returned results. The assignment's grading must have started.
+func (d *DB) MarkNotified(assignmentKey, channel string) error {
+	_, err := d.conn.Exec(`INSERT OR IGNORE INTO results_notifications (assignment_id, channel) VALUES (?, ?)`,
+		assignmentKey, channel)
+	if err != nil {
+		return fmt.Errorf("recording the %s notification of %s: %w", channel, assignmentKey, err)
+	}
+	return nil
+}
+
 // DeleteGradingState deletes an assignment's grading state, including its
-// results, so that the assignment is graded again. It returns false if grading
+// results and the record of their notifications, so that the assignment is graded again. It returns false if grading
 // hadn't started.
 func (d *DB) DeleteGradingState(assignmentKey string) (bool, error) {
 	res, err := d.conn.Exec(`DELETE FROM assignment_grading_state WHERE assignment_id = ?`, assignmentKey)

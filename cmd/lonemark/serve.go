@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"sync"
 	"syscall"
 	"time"
 
@@ -18,11 +19,12 @@ import (
 	"github.com/jo3-l/lonemark/internal/config"
 	"github.com/jo3-l/lonemark/internal/db"
 	"github.com/jo3-l/lonemark/internal/llmgrader"
+	"github.com/jo3-l/lonemark/internal/notify"
 	"github.com/jo3-l/lonemark/internal/web"
 )
 
-// serve sets up the home folder if needed, and runs the web server and the
-// grading worker until interrupted.
+// serve sets up the home folder if needed, and runs the web server, the
+// grading worker and the results notifier until interrupted.
 func serve(home, addr string, logger *log.Logger) error {
 	logger.Printf("home folder: %s", home)
 	_, err := os.Stat(home)
@@ -58,7 +60,7 @@ func serve(home, addr string, logger *log.Logger) error {
 	}
 	defer d.Close()
 
-	// 3. Set up the Typst renderer and the LLM grading worker.
+	// 3. Set up the Typst renderer, the LLM grading worker and the notifier.
 	renderer, err := assignmenttypst.NewRenderer(cfg.Typst, filepath.Join(home, "cache"), cfg.TypstCommon)
 	if err != nil {
 		return err
@@ -75,15 +77,16 @@ func serve(home, addr string, logger *log.Logger) error {
 	defer llmCallLog.Close()
 
 	grader := llmgrader.NewWorker(d, cfg, logger, llmCallLog)
+	notifier := notify.NewResultsNotifier(d, cfg.Notify, logger)
 
-	// 4. Start the web server, and the worker in the background.
+	// 4. Start the web server, and the worker and notifier in the background.
 	site := web.NewServer(d, renderer, logger)
 	ln, err := net.Listen("tcp", addr)
 	if err != nil {
 		return err
 	}
 	logger.Printf("serving http://%s", ln.Addr())
-	return runUntilSignal(ln, site.Handler(), grader)
+	return runUntilSignal(ln, site.Handler(), grader, notifier)
 }
 
 // setupHomeFolder creates whatever is missing in the home folder: the
@@ -124,18 +127,17 @@ func logCreated(logger *log.Logger, path string) { logger.Printf("created %s", p
 // told to stop.
 const shutdownTimeout = 10 * time.Second
 
-// runUntilSignal serves handler on ln and runs the grader, until the process
-// is told to stop or the server fails. When it returns, the grader has stopped
-// and requests have finished, or were cut off after shutdownTimeout.
-func runUntilSignal(ln net.Listener, handler http.Handler, grader *llmgrader.Worker) error {
+// runUntilSignal serves handler on ln and runs the grader and notifier, until
+// the process is told to stop or the server fails. When it returns, the grader
+// and notifier have stopped and requests have finished, or were cut off after
+// shutdownTimeout.
+func runUntilSignal(ln net.Listener, handler http.Handler, grader *llmgrader.Worker, notifier *notify.ResultsNotifier) error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	graderDone := make(chan struct{})
-	go func() {
-		defer close(graderDone)
-		grader.Run(ctx)
-	}()
+	var background sync.WaitGroup
+	background.Go(func() { grader.Run(ctx) })
+	background.Go(func() { notifier.Run(ctx) })
 
 	server := &http.Server{Handler: handler}
 	shutdownDone := make(chan error, 1)
@@ -154,7 +156,7 @@ func runUntilSignal(ln net.Listener, handler http.Handler, grader *llmgrader.Wor
 	// Serve returns as soon as shutdown starts, so wait for what's unfinished.
 	err := server.Serve(ln)
 	stop()
-	<-graderDone
+	background.Wait()
 	shutdownErr := <-shutdownDone
 	if errors.Is(err, http.ErrServerClosed) {
 		return shutdownErr

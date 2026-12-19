@@ -1,5 +1,6 @@
 // Package config reads lonemark.toml, which contains the settings of a deployment:
-// the typst binary and library, LLM credentials, and default grading delays.
+// the typst binary and library, LLM credentials, default grading delays, and
+// notifications.
 package config
 
 import (
@@ -22,6 +23,7 @@ type Config struct {
 	GradeDelay  Duration     `toml:"grade_delay"`
 	GradeJitter Duration     `toml:"grade_jitter"`
 	Grader      GraderConfig `toml:"grader"`
+	Notify      NotifyConfig `toml:"notify"`
 }
 
 func defaultConfig() *Config {
@@ -30,6 +32,7 @@ func defaultConfig() *Config {
 		GradeDelay:  Duration{24 * time.Hour},
 		GradeJitter: Duration{12 * time.Hour},
 		Grader:      GraderConfig{MaxTokensPerCall: 16000, MaxCallsPerProblem: 3},
+		Notify:      NotifyConfig{Desktop: true, NtfyServer: "https://ntfy.sh"},
 	}
 }
 
@@ -119,6 +122,13 @@ type GraderConfig struct {
 	MaxTokensPerCall   int    `toml:"max_tokens_per_call"`   // including thinking; at least 1
 	MaxCallsPerProblem int    `toml:"max_calls_per_problem"` // over all retries; at least 1
 	Effort             string `toml:"effort"`                // anthropic: output_config.effort; openai: reasoning_effort
+}
+
+// NotifyConfig selects how the student is told that grading results are returned.
+type NotifyConfig struct {
+	Desktop    bool   `toml:"desktop"`
+	NtfyTopic  string `toml:"ntfy_topic"` // "" for no phone notifications
+	NtfyServer string `toml:"ntfy_server"`
 }
 
 // Duration is a time.Duration that parses from text like "24h" or "2d".

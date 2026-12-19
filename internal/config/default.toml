@@ -20,3 +20,10 @@ grade_jitter = "12h"
 # effort = "high"
 # max_tokens_per_call = 16000          # output limit per call, including thinking
 # max_calls_per_problem = 3            # LLM calls per problem, over all retries
+
+# Notifications when grading results are returned.
+[notify]
+desktop = true
+# For phone notifications, set up a topic on ntfy.sh and put it here; "" for none.
+ntfy_topic = ""
+ntfy_server = "https://ntfy.sh"

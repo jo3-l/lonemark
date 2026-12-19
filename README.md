@@ -28,7 +28,7 @@ Then run `lonemark`, which automatically sets up a SQLite database and configura
 
 **Problem and solution format.** Problem statements must be written in Typst and may include figures. A corresponding Typst file with solution blocks to fill in will be automatically generated from the problem statements and can be downloaded from the assignment page. (At the moment, the solution template is coupled to my Typst setup, so in particular [jo3-l/typst-common](https://github.com/jo3-l/typst-common) needs to be cloned alongside each solution file.) To submit, upload the filled-in Typst solution file.
 
-**Grading.** Fill in your preferred LLM provider and credentials in `~/.lonemark/lonemark.toml`. Once this is done, submissions will automatically be graded once the deadline passes, and the grades released after a configurable delay (by default, one day plus some jitter).
+**Grading.** Fill in your preferred LLM provider and credentials in `~/.lonemark/lonemark.toml`. Once this is done, submissions will automatically be graded once the deadline passes, and the grades released after a configurable delay (by default, one day plus some jitter). You can optionally configure desktop and push notifications using [ntfy](https://ntfy.sh/) to inform you when grades are released.
 
 ## LLM grading accuracy and cost
 
