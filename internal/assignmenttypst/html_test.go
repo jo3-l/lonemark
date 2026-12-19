@@ -51,6 +51,43 @@ func TestTemplateHeaderFormatting(t *testing.T) {
 	}
 }
 
+// A lemma whose body has several blocks renders correctly as HTML.
+func TestLemmaWithBlocks(t *testing.T) {
+	r := newTestRenderer(t)
+	src := htmlHeader + "\n\n#lemma[\n  Let $n >= 1$. Then\n  $ n > 0. $\n  - one\n  - two\n] <l>\n\nBy @l.\n"
+	html, err := r.RenderHTML(context.Background(), typst.Job{Source: src})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		`<p><strong style="font-style: normal">Lemma 1.</strong> Let`,
+		"<a href=\"#l\">Lemma\u00a01</a>",
+	} {
+		if !strings.Contains(html, want) {
+			t.Errorf("missing %q in %s", want, html)
+		}
+	}
+}
+
+// The prelude's boxed and indented keep their contents in HTML.
+func TestBoxedAndIndented(t *testing.T) {
+	r := newTestRenderer(t)
+	src := htmlHeader + "\n\n#boxed($x$) #boxed(display: false, $y$)\n\n#indented[Indented text.]\n"
+	html, err := r.RenderHTML(context.Background(), typst.Job{Source: src})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		`<math><mi displaystyle="true">𝑥</mi>`,
+		`<math><mi>𝑦</mi>`,
+		`>Indented text.</div>`,
+	} {
+		if !strings.Contains(html, want) {
+			t.Errorf("missing %q in %s", want, html)
+		}
+	}
+}
+
 // Statements and feedback can use the prelude's macros, in HTML and in the paged
 // template.
 func TestPreludeMacros(t *testing.T) {
