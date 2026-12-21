@@ -182,7 +182,7 @@ func TestGrade(t *testing.T) {
 	if !st.Complete() || !st.ScheduledReturnAt.Equal(returnAt) {
 		t.Fatalf("state: %+v", st)
 	}
-	if got := st.EarnedPoints(); got != 4 {
+	if got := st.Problem("1").Result.EarnedPoints; got != 4 {
 		t.Fatalf("earned %v, want 4", got)
 	}
 	if st.ResultsVisibleAt(due.Add(30*time.Minute)) || !st.ResultsVisibleAt(due.Add(2*time.Hour)) {

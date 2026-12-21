@@ -22,6 +22,8 @@ type assignmentView struct {
 	UploadTypes             string // the file input's accept attribute
 	Open                    bool
 	DueAt, Left             string // while open
+	ResubmitBy              string // when resubmitting closes; "" if it isn't possible
+	ResubmissionCap         string // "75%"
 	Notice                  uploadNotice
 	SubmittedAt             string
 }
@@ -41,6 +43,7 @@ type problemView struct {
 	Bonus        bool
 	Earned       string // "" until known
 	ScoreClass   string // the score box's style: full, part, zero, tbd or ""
+	ScoreNote    string // why the score is less than the answer earned; "" if it isn't
 	Statement    template.HTML
 	StatementErr string
 	Answer       answerView
@@ -67,8 +70,8 @@ type commentView struct {
 	Serious bool
 }
 
-// uploadNotice is the outcome of an upload, shown above the upload form. After
-// the deadline there is no form, and Err is shown at the top of the page.
+// uploadNotice is the outcome of an upload, shown above the upload form, or at the
+// top of the page if there is no form.
 type uploadNotice struct {
 	Err *uploadError
 	OK  bool
@@ -109,6 +112,12 @@ func (s *Server) showAssignment(w http.ResponseWriter, r *http.Request, a *db.As
 		UploadTypes:    ".typ," + strings.Join(typst.ImageExts, ","),
 		Open:           p.Status == statusOpen,
 		Notice:         notice,
+	}
+	// The address still says ok if the page is opened again later.
+	v.Notice.OK = notice.OK && (p.Status == statusOpen || p.Status == statusGrading && p.Resubmitted())
+	if p.CanResubmit {
+		v.ResubmitBy = formatDue(p.Grading.ResubmissionDeadline())
+		v.ResubmissionCap = formatPercent(db.ResubmissionCap, 1)
 	}
 	if p.Status == statusOpen {
 		v.DueAt, v.Left = formatDue(a.Due), timeLeft(a.Due.Sub(now))
@@ -151,9 +160,17 @@ func metaLine(p progress) []string {
 		}
 		return []string{"Not submitted yet"}
 	case statusGrading:
-		return []string{"Closed " + due, strings.ToLower(gradingLabel(p)), "submitted " + formatTime(p.Submission.SubmittedAt)}
+		submitted := "submitted "
+		if p.Resubmitted() {
+			submitted = "resubmitted "
+		}
+		return []string{"Closed " + due, strings.ToLower(gradingLabel(p)), submitted + formatTime(p.Submission.SubmittedAt)}
 	default:
-		return []string{"Returned " + p.Grading.ScheduledReturnAt.Local().Format("Mon Jan 2")}
+		meta := []string{"Returned " + p.Grading.ScheduledReturnAt.Local().Format("Mon Jan 2")}
+		if p.Resubmitted() {
+			meta = append(meta, "resubmitted "+formatTime(p.Submission.SubmittedAt))
+		}
+		return meta
 	}
 }
 

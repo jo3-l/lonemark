@@ -38,7 +38,7 @@ func (s *Server) adminSubmission(w http.ResponseWriter, r *http.Request) {
 	if a == nil {
 		return
 	}
-	latest, state, err := s.latestSubmission(a)
+	st, err := s.submissionState(a)
 	if err != nil {
 		s.serverError(w, err)
 		return
@@ -56,14 +56,14 @@ func (s *Server) adminSubmission(w http.ResponseWriter, r *http.Request) {
 	}
 	pg.Current = a.Course.ID
 	now := s.Now()
-	p := progressOf(a, latest, state, now)
+	p := progressOf(a, st, now)
 	s.render(w, http.StatusOK, "admin_submission.html", adminSubmissionView{
 		page:            pg,
 		submissionView:  s.newSubmissionView(r.Context(), p, figures),
 		AssignmentTitle: a.Title,
 		EditHref:        adminAssignmentHref(a),
 		Action:          adminSubmissionHref(a),
-		Summary:         summarizeGrading(p, state, now),
+		Summary:         summarizeGrading(p, st.Grading, now),
 	})
 }
 

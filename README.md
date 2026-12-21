@@ -30,6 +30,8 @@ Then run `lonemark`, which automatically sets up a SQLite database and configura
 
 **Grading.** Fill in your preferred LLM provider and credentials in `~/.lonemark/lonemark.toml`. Once this is done, submissions will automatically be graded once the deadline passes, and the grades released after a configurable delay (by default, one day plus some jitter). You can optionally configure desktop and push notifications using [ntfy](https://ntfy.sh/) to inform you when grades are released.
 
+It's possible to resubmit once to fix mistakes after grades are released, with a cap on the number of points you can gain.
+
 ## LLM grading accuracy and cost
 
 It's natural to question how reliable LLM autograding is (and, perhaps as a secondary question, how cost-effective it is). The answer, at least for my purposes, is **very accurate and very cheap**.

@@ -71,21 +71,21 @@ func templateZip(name string, a *db.Assignment, figures map[string][]byte) ([]by
 // maxUploadBytes limits all the files of an upload together.
 const maxUploadBytes = 50 << 20 // 50 MB
 
-// submit accepts an upload if it arrives before the deadline, every problem
-// block is intact, and it compiles.
+// submit accepts an upload if it arrives before the deadline or while the
+// assignment can be resubmitted, every problem block is intact, and it compiles.
 func (s *Server) submit(w http.ResponseWriter, r *http.Request) {
 	a := s.lookupAssignment(w, r)
 	if a == nil {
 		return
 	}
 	receivedAt := s.Now()
-	if !receivedAt.Before(a.Due) {
-		previous, err := s.db.LatestSubmission(a.Key())
-		if err != nil {
-			s.serverError(w, err)
-			return
-		}
-		s.showAssignment(w, r, a, http.StatusUnprocessableEntity, uploadNotice{Err: lateUploadError(receivedAt.Sub(a.Due), previous)})
+	p, err := s.progress(a, receivedAt)
+	if err != nil {
+		s.serverError(w, err)
+		return
+	}
+	if p.Status != statusOpen && !p.CanResubmit {
+		s.showAssignment(w, r, a, http.StatusUnprocessableEntity, uploadNotice{Err: closedUploadError(p, receivedAt)})
 		return
 	}
 	figures, err := s.db.AssignmentFiles(a.Key())
@@ -99,7 +99,11 @@ func (s *Server) submit(w http.ResponseWriter, r *http.Request) {
 		s.showAssignment(w, r, a, http.StatusUnprocessableEntity, uploadNotice{Err: uploadErr})
 		return
 	}
-	if _, err := s.db.SaveSubmission(a.Key(), up, receivedAt); err != nil {
+	save := s.db.SaveSubmission
+	if p.CanResubmit {
+		save = s.db.SaveResubmission
+	}
+	if _, err := save(a.Key(), up, receivedAt); err != nil {
 		s.serverError(w, err)
 		return
 	}
@@ -114,13 +118,27 @@ type uploadError struct {
 	LinkTemplate bool   // whether to offer the template, to compare the upload with
 }
 
-func lateUploadError(late time.Duration, previous *db.Submission) *uploadError {
+// closedUploadError says why an upload that arrived at receivedAt was refused,
+// for an assignment that is neither open nor can be resubmitted.
+func closedUploadError(p progress, receivedAt time.Time) *uploadError {
+	switch {
+	case p.Resubmitted():
+		return &uploadError{
+			Heading: "Not submitted: you already resubmitted",
+			Message: "An assignment can be resubmitted only once.",
+		}
+	case p.Status == statusReturned:
+		return &uploadError{
+			Heading: "Not submitted: the time to resubmit is over",
+			Message: fmt.Sprintf("Resubmitting closed %s.", formatDue(p.Grading.ResubmissionDeadline())),
+		}
+	}
 	e := &uploadError{
 		Heading: "Not submitted: the deadline has passed",
-		Message: fmt.Sprintf("Submissions closed %s before your upload.", formatDuration(late)),
+		Message: fmt.Sprintf("Submissions closed %s before your upload.", formatDuration(receivedAt.Sub(p.Assignment.Due))),
 	}
-	if previous != nil {
-		e.Message += fmt.Sprintf(" Your previous submission from %s will be the one that is graded.", formatTime(previous.SubmittedAt))
+	if p.Submission != nil {
+		e.Message += fmt.Sprintf(" Your previous submission from %s will be the one that is graded.", formatTime(p.Submission.SubmittedAt))
 	}
 	return e
 }

@@ -2,6 +2,7 @@ package web
 
 import (
 	"context"
+	"fmt"
 	"html/template"
 	"slices"
 	"sort"
@@ -37,11 +38,24 @@ func (s *Server) renderProblems(ctx context.Context, p progress, figures map[str
 		if p.Missed {
 			view.Earned, view.ScoreClass = "0", scoreClass(0, problem)
 		} else if result := p.result(problem.ID); result != nil {
-			view.Earned, view.ScoreClass = formatPoints(result.EarnedPoints), scoreClass(result.EarnedPoints, problem)
+			counted := p.countedPoints(problem, result)
+			view.Earned, view.ScoreClass = formatPoints(counted), scoreClass(counted, problem)
+			view.ScoreNote = p.scoreNote(problem, result)
 		}
 		views[i] = view
 	}
 	return views
+}
+
+func (p progress) scoreNote(problem db.Problem, result *db.ProblemResult) string {
+	if p.countedPoints(problem, result) == result.EarnedPoints {
+		return ""
+	}
+	limit := "the original score"
+	if p.originalResult(problem.ID).EarnedPoints < db.ResubmissionCap*problem.Points {
+		limit = formatPercent(db.ResubmissionCap, 1)
+	}
+	return fmt.Sprintf("Resubmission graded %s/%s, capped at %s.", formatPoints(result.EarnedPoints), formatPoints(problem.Points), limit)
 }
 
 // scoreClass is the style of the score box for a problem whose score is known.

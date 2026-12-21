@@ -14,12 +14,12 @@
     </div>
     <div class="links">
       <a href="{{.TemplateHref}}">Download template</a>
-      {{if .Open}}<a href="#submit">Submit</a>{{end}}
+      {{if .Open}}<a href="#submit">Submit</a>{{else if .ResubmitBy}}<a href="#submit">Resubmit</a>{{end}}
     </div>
   </div>
 </section>
 
-{{if and .Notice.Err (not .Open)}}{{template "upload-outcome" .}}{{end}}
+{{if not (or .Open .ResubmitBy)}}{{template "upload-outcome" .}}{{end}}
 {{template "problem-cards" .Problems}}
 
 {{if .Open}}
@@ -29,6 +29,13 @@
 {{if .Notice.OK}}<div class="hair"></div>
 <details class="again"><summary class="btn2">Upload a new version</summary>{{template "upload-form" .}}</details>
 {{else}}{{template "upload-form" .}}{{end}}
+</section>
+{{else if .ResubmitBy}}
+<section class="card" id="submit">
+<div class="ch"><h2>Resubmit</h2><span class="pill">Until {{.ResubmitBy}}</span></div>
+<p class="note">You can resubmit once. Your new submission replaces the old one, and every problem is graded again. Each problem's new score is capped at {{.ResubmissionCap}}, or at its original score if that was higher. Scores can go down.</p>
+{{template "upload-outcome" .}}
+{{template "upload-form" .}}
 </section>
 {{end}}
 
@@ -43,7 +50,7 @@ if (outcome) {
 // List the chosen files, and show that the upload is being checked once it's sent.
 const form = document.querySelector('.submit-form');
 if (form) {
-  const input = form.elements.files, button = form.querySelector('button');
+  const input = form.elements.files, button = form.querySelector('button'), buttonLabel = button.textContent;
   input.addEventListener('change', () => {
     const files = [...input.files];
     form.querySelector('.pick-hint').hidden = files.length > 0;
@@ -59,7 +66,7 @@ if (form) {
   const showChecking = (checking) => {
     form.classList.toggle('busy', checking);
     button.disabled = checking;
-    button.textContent = checking ? 'Checking…' : 'Submit';
+    button.textContent = checking ? 'Checking…' : buttonLabel;
     const status = form.querySelector('.checking');
     status.hidden = !checking;
     const typ = [...input.files].find((file) => file.name.toLowerCase().endsWith('.typ'));
@@ -88,8 +95,8 @@ if (form) {
 <div class="outcome good" role="status" tabindex="-1">
   <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="m8 12.5 2.8 2.8L16.5 9.5"/></svg>
   <div>
-    <strong>Submission received</strong>
-    <p>It will be graded after the deadline.</p>
+    <strong>{{if .Open}}Submission{{else}}Resubmission{{end}} received</strong>
+    <p>{{if .Open}}It will be graded after the deadline.{{else}}It will be graded from scratch, and the results returned later.{{end}}</p>
     {{with .Problems}}<a href="#{{(index . 0).Anchor}}">Review your answers ↑</a>{{end}}
   </div>
 </div>
@@ -103,8 +110,9 @@ if (form) {
     <div class="pick-row"><label class="btn2" for="files">Choose files</label><span class="pick-hint">Your filled-in template (.typ) and any images it uses</span></div>
     <ul class="pick-list"></ul>
   </div>
+  {{if .ResubmitBy}}<label class="confirm"><input type="checkbox" required> I understand that I can't undo this or resubmit again.</label>{{end}}
   <div class="go">
-    <button type="submit">Submit</button>
+    <button type="submit">{{if .ResubmitBy}}Resubmit{{else}}Submit{{end}}</button>
     <div class="checking" role="status" hidden><span></span><div class="track"><div></div></div></div>
   </div>
 </form>
@@ -118,6 +126,7 @@ if (form) {
     <h2>Q{{.ID}}{{if .Bonus}} <span class="bonus">Bonus</span>{{end}}</h2>
     <span class="sb {{.ScoreClass}}">{{if .Earned}}<span class="e">{{.Earned}}</span>{{else}}<span class="e blank">–</span>{{end}}<span class="out">/ {{.Points}}</span></span>
   </div>
+  {{if .ScoreNote}}<p class="note">{{.ScoreNote}}</p>{{end}}
   {{if .StatementErr}}<div class="err">This statement doesn't compile:<pre>{{.StatementErr}}</pre></div>
   {{else}}<div class="typ stmt">{{.Statement}}</div>{{end}}
   <div class="hair"></div>

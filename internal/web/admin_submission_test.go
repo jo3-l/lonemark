@@ -51,7 +51,7 @@ func TestSummarizeGrading(t *testing.T) {
 		{"returned", submission, grading(db.ProblemGradingState{Result: &db.ProblemResult{}}), afterReturn,
 			gradingSummary{Title: "Graded", CanRegradeAll: true}},
 	} {
-		p := progressOf(a, tc.latest, tc.state, tc.now)
+		p := progressOf(a, submissionState{Latest: tc.latest, Grading: tc.state}, tc.now)
 		if got := summarizeGrading(p, tc.state, tc.now); !reflect.DeepEqual(got, tc.want) {
 			t.Errorf("%s: got %+v, want %+v", tc.name, got, tc.want)
 		}

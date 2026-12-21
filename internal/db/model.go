@@ -184,14 +184,14 @@ func CheckResubmission(latest *Submission, st *SubmissionGradingState, now time.
 	return nil
 }
 
-// resubmissionCap is the fraction of a problem's points that a resubmission can
+// ResubmissionCap is the fraction of a problem's points that a resubmission can
 // earn, unless the original earned more.
-const resubmissionCap = 0.75
+const ResubmissionCap = 0.75
 
 // ResubmissionPoints returns the points that count for a resubmitted problem
 // worth maxPoints, given what its original and new answers earned.
 func ResubmissionPoints(original, resubmitted, maxPoints float64) float64 {
-	return min(resubmitted, max(original, resubmissionCap*maxPoints))
+	return min(resubmitted, max(original, ResubmissionCap*maxPoints))
 }
 
 func (st *SubmissionGradingState) Problem(id string) *ProblemGradingState {
@@ -201,16 +201,4 @@ func (st *SubmissionGradingState) Problem(id string) *ProblemGradingState {
 		}
 	}
 	return nil
-}
-
-// EarnedPoints returns the total points earned on the problems graded so far,
-// including bonus problems.
-func (st *SubmissionGradingState) EarnedPoints() float64 {
-	var total float64
-	for _, p := range st.Problems {
-		if p.Result != nil {
-			total += p.Result.EarnedPoints
-		}
-	}
-	return total
 }
