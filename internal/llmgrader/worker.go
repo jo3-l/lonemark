@@ -105,7 +105,7 @@ func (w *Worker) gradeIfDue(ctx context.Context, assignmentKey string) error {
 	if state != nil && len(problemsToGrade(state)) == 0 {
 		return nil
 	}
-	return w.startOrResumeGrading(ctx, assignment, submission.ID, state)
+	return w.startOrResumeGrading(ctx, assignment, submission, state)
 }
 
 // problemsToGrade returns the problems that are neither graded nor given up.
@@ -121,15 +121,15 @@ func problemsToGrade(state *db.SubmissionGradingState) []*db.ProblemGradingState
 
 // startOrResumeGrading grades a submission to an assignment, continuing from
 // state, or from a new state if state is nil.
-func (w *Worker) startOrResumeGrading(ctx context.Context, assignment *db.Assignment, submissionID int64, state *db.SubmissionGradingState) error {
+func (w *Worker) startOrResumeGrading(ctx context.Context, assignment *db.Assignment, submission *db.Submission, state *db.SubmissionGradingState) error {
 	var err error
 	if state == nil {
-		state, err = w.initGradingState(assignment, submissionID)
+		state, err = w.initGradingState(assignment, submission)
 		if err != nil {
 			return err
 		}
 	}
-	err = w.gradeSubmission(ctx, assignment, submissionID, state)
+	err = w.gradeSubmission(ctx, assignment, submission.ID, state)
 	if err != nil {
 		return err
 	}
@@ -170,16 +170,20 @@ func (w *Worker) markUnanswered(submissionID int64, problemID string) error {
 
 // initGradingState saves and returns the state that grading a submission to an
 // assignment begins with.
-func (w *Worker) initGradingState(assignment *db.Assignment, submissionID int64) (*db.SubmissionGradingState, error) {
+func (w *Worker) initGradingState(assignment *db.Assignment, submission *db.Submission) (*db.SubmissionGradingState, error) {
+	delayStart := assignment.Due
+	if submission.IsResubmission {
+		delayStart = submission.SubmittedAt
+	}
 	jitter := time.Duration(rand.Float64() * float64(w.cfg.GradeJitter.Duration))
 	state := &db.SubmissionGradingState{
 		GradingStartedAt:  w.Now(),
-		ScheduledReturnAt: assignment.Due.Add(w.cfg.GradeDelay.Duration + jitter).Truncate(time.Minute),
+		ScheduledReturnAt: delayStart.Add(w.cfg.GradeDelay.Duration + jitter).Truncate(time.Minute),
 	}
 	for _, p := range assignment.Problems {
 		state.Problems = append(state.Problems, &db.ProblemGradingState{ProblemID: p.ID})
 	}
-	err := w.db.StartGrading(submissionID, state)
+	err := w.db.StartGrading(submission.ID, state)
 	if err != nil {
 		return nil, err
 	}

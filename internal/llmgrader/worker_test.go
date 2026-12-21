@@ -8,6 +8,7 @@ import (
 	"io"
 	"log"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -130,20 +131,20 @@ func (wt *workerTest) submit(answer string, at time.Time) db.Submission {
 	return sub
 }
 
-// submissionID returns the ID of the latest submission.
-func (wt *workerTest) submissionID() int64 {
+// submission returns the latest submission.
+func (wt *workerTest) submission() *db.Submission {
 	wt.t.Helper()
 	latest, err := wt.db.LatestSubmission("c/a1")
 	if err != nil || latest == nil {
 		wt.t.Fatalf("latest submission = %v, %v", latest, err)
 	}
-	return latest.ID
+	return latest
 }
 
 // state reads the stored state of the latest submission.
 func (wt *workerTest) state() *db.SubmissionGradingState {
 	wt.t.Helper()
-	state, err := wt.db.GradingState(wt.submissionID())
+	state, err := wt.db.GradingState(wt.submission().ID)
 	if err != nil {
 		wt.t.Fatal(err)
 	}
@@ -192,6 +193,41 @@ func TestGrade(t *testing.T) {
 	}
 }
 
+// A resubmission is graded from scratch, and its results are returned after a
+// delay that counts from when it was made. The original's results are kept.
+func TestGradeResubmission(t *testing.T) {
+	wt := newAnsweredTest(t, &fakeLLM{})
+	wt.cfg.GradeDelay = config.Duration{Duration: time.Hour}
+	wt.run()
+	original, originalState := wt.submission(), wt.state()
+
+	resubmittedAt := due.Add(48 * time.Hour)
+	wt.now = resubmittedAt
+	content := &db.SubmissionContent{Answers: db.Answers{ByProblem: map[string]string{"1": "My new proof."}}}
+	if _, err := wt.db.SaveResubmission("c/a1", content, wt.now); err != nil {
+		t.Fatal(err)
+	}
+	var prompt string
+	wt.NewClient = func(config.GraderConfig) (Client, error) {
+		return clientFunc(func(ctx context.Context, r Request) (Reply, error) {
+			prompt = r.Messages[0].Text
+			return wt.llm.Complete(ctx, r)
+		}), nil
+	}
+	wt.run()
+	wt.run()
+	st := wt.state()
+	if !st.Complete() || wt.llm.calls != 2 || !strings.Contains(prompt, "My new proof.") {
+		t.Errorf("%d calls, state %+v, prompt %q; want the new answer graded once", wt.llm.calls, st, prompt)
+	}
+	if want := resubmittedAt.Add(time.Hour); !st.ScheduledReturnAt.Equal(want) {
+		t.Errorf("results are returned at %v, want %v", st.ScheduledReturnAt, want)
+	}
+	if got, err := wt.db.GradingState(original.ID); err != nil || !reflect.DeepEqual(got, originalState) {
+		t.Errorf("the original's grading state = %+v, %v; want %+v", got, err, originalState)
+	}
+}
+
 // However grading fails and however often the server restarts, a problem gets at
 // most max_calls_per_problem calls until it's reset.
 func TestCallCap(t *testing.T) {
@@ -225,7 +261,7 @@ func TestCallCap(t *testing.T) {
 
 			// Resetting it resumes grading, with as many calls again.
 			wt.llm.fail, wt.llm.text, wt.llm.err = false, "", nil
-			if n, err := wt.db.ForceResumeGrading(wt.submissionID()); n != 1 || err != nil {
+			if n, err := wt.db.ForceResumeGrading(wt.submission().ID); n != 1 || err != nil {
 				t.Fatalf("ForceResumeGrading = %v, %v; want 1", n, err)
 			}
 			wt.restart(wt.db)
@@ -306,7 +342,7 @@ func TestRegradeDuringCall(t *testing.T) {
 	wt.NewClient = func(config.GraderConfig) (Client, error) {
 		return clientFunc(func(ctx context.Context, r Request) (Reply, error) {
 			if wt.llm.calls == 0 {
-				if ok, err := wt.db.DeleteGradingState(wt.submissionID()); !ok || err != nil {
+				if ok, err := wt.db.DeleteGradingState(wt.submission().ID); !ok || err != nil {
 					t.Errorf("DeleteGradingState = %v, %v", ok, err)
 				}
 			}
@@ -314,7 +350,7 @@ func TestRegradeDuringCall(t *testing.T) {
 		}), nil
 	}
 	wt.run()
-	if st, err := wt.db.GradingState(wt.submissionID()); st != nil || err != nil {
+	if st, err := wt.db.GradingState(wt.submission().ID); st != nil || err != nil {
 		t.Errorf("after the interrupted run: state %+v, %v; want none", st, err)
 	}
 	wt.run()
@@ -400,15 +436,15 @@ func TestResumeGrading(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = wt.initGradingState(wt.assignment(), wt.submissionID())
+	_, err = wt.initGradingState(wt.assignment(), wt.submission())
 	if err != nil {
 		t.Fatal(err)
 	}
-	err = wt.db.SaveProblemResult(wt.submissionID(), "1", &db.ProblemResult{EarnedPoints: 5, FeedbackSummary: "graded before"})
+	err = wt.db.SaveProblemResult(wt.submission().ID, "1", &db.ProblemResult{EarnedPoints: 5, FeedbackSummary: "graded before"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	err = wt.db.SaveProblemError(wt.submissionID(), "2", "bad", true)
+	err = wt.db.SaveProblemError(wt.submission().ID, "2", "bad", true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -438,7 +474,7 @@ func TestStopWhileGrading(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	state, err := wt.initGradingState(wt.assignment(), wt.submissionID())
+	state, err := wt.initGradingState(wt.assignment(), wt.submission())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -450,7 +486,7 @@ func TestStopWhileGrading(t *testing.T) {
 			return wt.llm.Complete(ctx, r)
 		}), nil
 	}
-	err = wt.gradeSubmission(ctx, wt.assignment(), wt.submissionID(), state)
+	err = wt.gradeSubmission(ctx, wt.assignment(), wt.submission().ID, state)
 	if !errors.Is(err, context.Canceled) {
 		t.Errorf("gradeSubmission = %v, want context.Canceled", err)
 	}

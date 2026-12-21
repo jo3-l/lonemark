@@ -19,7 +19,7 @@ func TestMigrate(t *testing.T) {
 	}
 	defer conn.Close()
 	if _, err := conn.Exec(`INSERT INTO assignments VALUES ('c/a', 'adhoc', 'A', '', '2026-12-01T12:00:00.000Z', NULL, '', '');
-		INSERT INTO submissions VALUES (1, 'c/a', '2026-12-01T12:00:00.000Z', 'src', '', '{}')`); err != nil {
+		INSERT INTO submissions VALUES (1, 'c/a', '2026-12-01T12:00:00.000Z', 'src', '', '{}', 0)`); err != nil {
 		t.Fatal(err)
 	}
 	if m, err := migrate(path, migrations, t0); err != nil || m.From != m.To || m.Backup != "" {

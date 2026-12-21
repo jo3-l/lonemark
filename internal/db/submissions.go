@@ -9,12 +9,25 @@ import (
 )
 
 // LatestSubmission returns the latest submission to an assignment, or (nil, nil)
-// if no submission exists.
+// if no submission exists. If the assignment was resubmitted, the latest
+// submission is the resubmission.
 func (d *DB) LatestSubmission(assignmentKey string) (*Submission, error) {
+	return queryLatestSubmission(d.conn, "assignment_id = ?", assignmentKey)
+}
+
+// OriginalSubmission returns the latest submission to an assignment that isn't a
+// resubmission, or (nil, nil) if no submission exists.
+func (d *DB) OriginalSubmission(assignmentKey string) (*Submission, error) {
+	return queryLatestSubmission(d.conn, "assignment_id = ? AND NOT is_resubmission", assignmentKey)
+}
+
+// queryLatestSubmission returns the latest submission to an assignment that meets
+// condition, whose parameter is the assignment's key.
+func queryLatestSubmission(q querier, condition, assignmentKey string) (*Submission, error) {
 	var s Submission
 	var at string
-	err := d.conn.QueryRow(`SELECT id, submitted_at FROM submissions
-		WHERE assignment_id = ? ORDER BY submitted_at DESC, id DESC LIMIT 1`, assignmentKey).Scan(&s.ID, &at)
+	err := q.QueryRow(`SELECT id, submitted_at, is_resubmission FROM submissions
+		WHERE `+condition+` ORDER BY submitted_at DESC, id DESC LIMIT 1`, assignmentKey).Scan(&s.ID, &at, &s.IsResubmission)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
@@ -53,25 +66,67 @@ func (d *DB) SubmissionContent(submissionID int64) (*SubmissionContent, error) {
 // SaveSubmission stores content as a new submission to an assignment, made at
 // now.
 func (d *DB) SaveSubmission(assignmentKey string, content *SubmissionContent, now time.Time) (Submission, error) {
-	answers, err := json.Marshal(content.Answers.ByProblem)
-	if err != nil {
-		return Submission{}, err
-	}
-	s := Submission{SubmittedAt: now.UTC().Truncate(time.Millisecond)}
-	err = inTx(d.conn, func(tx *sql.Tx) error {
-		res, err := tx.Exec(`INSERT INTO submissions
-			(assignment_id, submitted_at, submission_source, submission_preamble, submission_answers) VALUES (?, ?, ?, ?, ?)`,
-			assignmentKey, formatTime(s.SubmittedAt), content.Source, content.Answers.Preamble, string(answers))
-		if err != nil {
-			return err
-		}
-		if s.ID, err = res.LastInsertId(); err != nil {
-			return err
-		}
-		return insertFiles(tx, `INSERT INTO submission_files (submission_id, file_path, file_content) VALUES (?, ?, ?)`, s.ID, content.Files)
+	s := newSubmission(now, false)
+	err := inTx(d.conn, func(tx *sql.Tx) (err error) {
+		s.ID, err = insertSubmission(tx, assignmentKey, s, content)
+		return err
 	})
 	if err != nil {
 		return Submission{}, fmt.Errorf("saving the submission: %w", err)
 	}
 	return s, nil
+}
+
+// SaveResubmission stores content as the resubmission of an assignment, made at
+// now. It returns an error if CheckResubmission doesn't allow it.
+func (d *DB) SaveResubmission(assignmentKey string, content *SubmissionContent, now time.Time) (Submission, error) {
+	s := newSubmission(now, true)
+	err := inTx(d.conn, func(tx *sql.Tx) error {
+		latest, err := queryLatestSubmission(tx, "assignment_id = ?", assignmentKey)
+		if err != nil {
+			return err
+		}
+		var st *SubmissionGradingState
+		if latest != nil {
+			st, err = queryGradingState(tx, latest.ID)
+			if err != nil {
+				return err
+			}
+		}
+		if err := CheckResubmission(latest, st, now); err != nil {
+			return err
+		}
+		s.ID, err = insertSubmission(tx, assignmentKey, s, content)
+		return err
+	})
+	if err != nil {
+		return Submission{}, fmt.Errorf("resubmitting %s: %w", assignmentKey, err)
+	}
+	return s, nil
+}
+
+// newSubmission returns a submission made at now that isn't stored yet, with the
+// precision that times are stored with.
+func newSubmission(now time.Time, isResubmission bool) Submission {
+	return Submission{SubmittedAt: now.UTC().Truncate(time.Millisecond), IsResubmission: isResubmission}
+}
+
+// insertSubmission stores s, which has no ID yet, with its content, and returns
+// its new ID.
+func insertSubmission(tx *sql.Tx, assignmentKey string, s Submission, content *SubmissionContent) (int64, error) {
+	answers, err := json.Marshal(content.Answers.ByProblem)
+	if err != nil {
+		return 0, err
+	}
+	res, err := tx.Exec(`INSERT INTO submissions
+		(assignment_id, submitted_at, submission_source, submission_preamble, submission_answers, is_resubmission) VALUES (?, ?, ?, ?, ?, ?)`,
+		assignmentKey, formatTime(s.SubmittedAt), content.Source, content.Answers.Preamble, string(answers), s.IsResubmission)
+	if err != nil {
+		return 0, err
+	}
+	id, err := res.LastInsertId()
+	if err != nil {
+		return 0, err
+	}
+	return id, insertFiles(tx, `INSERT INTO submission_files (submission_id, file_path, file_content) VALUES (?, ?, ?)`, id, content.Files)
 }

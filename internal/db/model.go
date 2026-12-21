@@ -2,6 +2,7 @@ package db
 
 import (
 	"cmp"
+	"errors"
 	"slices"
 	"strconv"
 	"time"
@@ -79,8 +80,9 @@ func (a *Assignment) TotalPoints() (points, bonus float64) {
 // Submission records that a submission was made. What was submitted is in its
 // SubmissionContent.
 type Submission struct {
-	ID          int64
-	SubmittedAt time.Time
+	ID             int64
+	SubmittedAt    time.Time
+	IsResubmission bool // whether it was made after the results were returned
 }
 
 // SubmissionContent is what a student handed in: the .typ source, and any images it uses.
@@ -152,6 +154,44 @@ func (st *SubmissionGradingState) NeedsAttention() bool {
 // ResultsVisibleAt reports whether the student may see the results at time t.
 func (st *SubmissionGradingState) ResultsVisibleAt(t time.Time) bool {
 	return st.Complete() && !t.Before(st.ScheduledReturnAt)
+}
+
+// resubmissionPeriod is how long after its results are returned an assignment
+// can be resubmitted.
+const resubmissionPeriod = 7 * 24 * time.Hour
+
+// ResubmissionDeadline returns when resubmitting closes, if st is the grading
+// of the original submission.
+func (st *SubmissionGradingState) ResubmissionDeadline() time.Time {
+	return st.ScheduledReturnAt.Add(resubmissionPeriod)
+}
+
+// CheckResubmission returns an error saying why an assignment can't be
+// resubmitted at now, or nil if it can be. latest is the assignment's latest
+// submission, or nil if nothing was submitted. st is the grading state of
+// latest, or nil if its grading hasn't started.
+func CheckResubmission(latest *Submission, st *SubmissionGradingState, now time.Time) error {
+	switch {
+	case latest == nil:
+		return errors.New("nothing was submitted before the deadline")
+	case latest.IsResubmission:
+		return errors.New("it was already resubmitted")
+	case st == nil || !st.ResultsVisibleAt(now):
+		return errors.New("its results haven't been returned")
+	case !now.Before(st.ResubmissionDeadline()):
+		return errors.New("the time to resubmit it is over")
+	}
+	return nil
+}
+
+// resubmissionCap is the fraction of a problem's points that a resubmission can
+// earn, unless the original earned more.
+const resubmissionCap = 0.75
+
+// ResubmissionPoints returns the points that count for a resubmitted problem
+// worth maxPoints, given what its original and new answers earned.
+func ResubmissionPoints(original, resubmitted, maxPoints float64) float64 {
+	return min(resubmitted, max(original, resubmissionCap*maxPoints))
 }
 
 func (st *SubmissionGradingState) Problem(id string) *ProblemGradingState {

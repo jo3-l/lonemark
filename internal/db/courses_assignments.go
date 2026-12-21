@@ -88,6 +88,7 @@ func (d *DB) Assignment(assignmentKey string) (*Assignment, error) {
 // querier is a *sql.DB or a *sql.Tx.
 type querier interface {
 	Query(query string, args ...any) (*sql.Rows, error)
+	QueryRow(query string, args ...any) *sql.Row
 }
 
 // queryAssignments returns the assignments that match an SQL condition, with

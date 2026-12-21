@@ -11,16 +11,16 @@ import (
 // GradingState reads a submission's grading state, with the results so far.
 // It returns (nil, nil) if grading hasn't started.
 func (d *DB) GradingState(submissionID int64) (*SubmissionGradingState, error) {
-	st, err := d.gradingState(submissionID)
+	st, err := queryGradingState(d.conn, submissionID)
 	if err != nil {
 		return nil, fmt.Errorf("reading the grading state of submission %d: %w", submissionID, err)
 	}
 	return st, nil
 }
 
-func (d *DB) gradingState(submissionID int64) (*SubmissionGradingState, error) {
+func queryGradingState(q querier, submissionID int64) (*SubmissionGradingState, error) {
 	// Use a single query: grading may save results between separate ones.
-	rows, err := d.conn.Query(`
+	rows, err := q.Query(`
 		SELECT s.grading_started_at, s.scheduled_return_at,
 			p.problem_id, p.llm_call_count, p.last_grading_error, p.gave_up,
 			r.earned_points, r.feedback_summary, r.feedback_comments
