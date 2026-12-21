@@ -51,8 +51,8 @@ func (d *DB) CreateAssignment(a *Assignment, files map[string][]byte, now time.T
 // UpdateAssignment replaces the stored assignment that has edited's key, and all
 // of its figures, with edited and files.
 //
-// The due date can't be moved to before now, and can't be changed once grading has
-// started. Problems can't be removed after the deadline.
+// The due date can't be moved to before now. After the deadline, the due date
+// can't be changed and problems can't be removed.
 func (d *DB) UpdateAssignment(edited *Assignment, files map[string][]byte, now time.Time) error {
 	if err := validateAssignment(edited, files); err != nil {
 		return err
@@ -73,12 +73,8 @@ func (d *DB) UpdateAssignment(edited *Assignment, files map[string][]byte, now t
 		}
 
 		if !edited.Due.Equal(old.Due) {
-			gradingStarted, err := exists(tx, `SELECT 1 FROM assignment_grading_state WHERE assignment_id = ?`, assignmentKey)
-			if err != nil {
-				return err
-			}
-			if gradingStarted {
-				return errors.New("the due date can't be changed, since grading has started")
+			if !now.Before(old.Due) {
+				return errors.New("the due date can't be changed, since the deadline has passed")
 			}
 			if edited.Due.Before(now) {
 				return errors.New("the new due date is in the past")
@@ -144,10 +140,6 @@ func (d *DB) DeleteAssignment(assignmentKey string) error {
 		}
 		if submitted {
 			return errors.New("it has submissions")
-		}
-		// If the deadline passed, it was graded as missed.
-		if _, err := tx.Exec(`DELETE FROM assignment_grading_state WHERE assignment_id = ?`, assignmentKey); err != nil {
-			return err
 		}
 		return deleteOne(tx, `DELETE FROM assignments WHERE assignment_id = ?`, assignmentKey)
 	})

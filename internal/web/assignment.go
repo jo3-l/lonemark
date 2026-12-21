@@ -141,6 +141,9 @@ func (s *Server) newSubmissionView(ctx context.Context, p progress, figures map[
 // metaLine returns the parts of the line under the assignment's title.
 func metaLine(p progress) []string {
 	due := formatDue(p.Assignment.Due)
+	if p.Missed {
+		return []string{"Missed: nothing submitted by " + due}
+	}
 	switch p.Status {
 	case statusOpen:
 		if p.Submission != nil {
@@ -148,14 +151,8 @@ func metaLine(p progress) []string {
 		}
 		return []string{"Not submitted yet"}
 	case statusGrading:
-		if p.Missed {
-			return []string{"Closed " + due, "nothing submitted"}
-		}
 		return []string{"Closed " + due, strings.ToLower(gradingLabel(p)), "submitted " + formatTime(p.Submission.SubmittedAt)}
 	default:
-		if p.Missed {
-			return []string{"Missed: nothing submitted by " + due}
-		}
 		return []string{"Returned " + p.Grading.ScheduledReturnAt.Local().Format("Mon Jan 2")}
 	}
 }

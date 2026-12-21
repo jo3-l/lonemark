@@ -130,10 +130,20 @@ func (wt *workerTest) submit(answer string, at time.Time) db.Submission {
 	return sub
 }
 
-// state reads what's stored.
-func (wt *workerTest) state() *db.AssignmentGradingState {
+// submissionID returns the ID of the latest submission.
+func (wt *workerTest) submissionID() int64 {
 	wt.t.Helper()
-	state, err := wt.db.GradingState("c/a1")
+	latest, err := wt.db.LatestSubmission("c/a1")
+	if err != nil || latest == nil {
+		wt.t.Fatalf("latest submission = %v, %v", latest, err)
+	}
+	return latest.ID
+}
+
+// state reads the stored state of the latest submission.
+func (wt *workerTest) state() *db.SubmissionGradingState {
+	wt.t.Helper()
+	state, err := wt.db.GradingState(wt.submissionID())
 	if err != nil {
 		wt.t.Fatal(err)
 	}
@@ -146,7 +156,7 @@ func TestGrade(t *testing.T) {
 	g := newWorkerTest(t, &fakeLLM{fail: true}, problem("1"), bonus)
 	g.cfg.GradeDelay = config.Duration{Duration: time.Hour}
 	g.submit("#solution[]", due.Add(-time.Hour))
-	latest := g.submit("#solution[ My proof. ]", due.Add(-time.Minute))
+	g.submit("#solution[ My proof. ]", due.Add(-time.Minute))
 
 	// During the grace period: grading doesn't start.
 	g.now = due.Add(gradingGracePeriod - time.Second)
@@ -159,7 +169,7 @@ func TestGrade(t *testing.T) {
 	g.now = due.Add(gradingGracePeriod)
 	g.run()
 	st := g.state()
-	if st == nil || st.GradedSubmission == nil || st.GradedSubmission.ID != latest.ID || st.Complete() || st.Problem("1").Result != nil || st.Problem("2").Result == nil {
+	if st == nil || st.Complete() || st.Problem("1").Result != nil || st.Problem("2").Result == nil {
 		t.Fatalf("partial state wrong: %+v", st)
 	}
 	returnAt := st.ScheduledReturnAt
@@ -215,7 +225,7 @@ func TestCallCap(t *testing.T) {
 
 			// Resetting it resumes grading, with as many calls again.
 			wt.llm.fail, wt.llm.text, wt.llm.err = false, "", nil
-			if n, err := wt.db.ForceResumeGrading("c/a1"); n != 1 || err != nil {
+			if n, err := wt.db.ForceResumeGrading(wt.submissionID()); n != 1 || err != nil {
 				t.Fatalf("ForceResumeGrading = %v, %v; want 1", n, err)
 			}
 			wt.restart(wt.db)
@@ -296,7 +306,7 @@ func TestRegradeDuringCall(t *testing.T) {
 	wt.NewClient = func(config.GraderConfig) (Client, error) {
 		return clientFunc(func(ctx context.Context, r Request) (Reply, error) {
 			if wt.llm.calls == 0 {
-				if ok, err := wt.db.DeleteGradingState("c/a1"); !ok || err != nil {
+				if ok, err := wt.db.DeleteGradingState(wt.submissionID()); !ok || err != nil {
 					t.Errorf("DeleteGradingState = %v, %v", ok, err)
 				}
 			}
@@ -304,7 +314,7 @@ func TestRegradeDuringCall(t *testing.T) {
 		}), nil
 	}
 	wt.run()
-	if st, err := wt.db.GradingState("c/a1"); st != nil || err != nil {
+	if st, err := wt.db.GradingState(wt.submissionID()); st != nil || err != nil {
 		t.Errorf("after the interrupted run: state %+v, %v; want none", st, err)
 	}
 	wt.run()
@@ -313,19 +323,14 @@ func TestRegradeDuringCall(t *testing.T) {
 	}
 }
 
-// With nothing submitted, every problem gets 0 without an LLM, even if grading
-// stopped partway and resumes.
+// With nothing submitted, there is nothing to grade.
 func TestNothingSubmitted(t *testing.T) {
 	wt := newWorkerTest(t, &fakeLLM{}, problem("1"), problem("2"))
-	if _, err := wt.initGradingState(wt.assignment()); err != nil {
-		t.Fatal(err)
-	}
-	if err := wt.markUnanswered("c/a1", "1"); err != nil {
-		t.Fatal(err)
-	}
+	var logged bytes.Buffer
+	wt.log.SetOutput(&logged)
 	wt.run()
-	if st := wt.state(); !st.Complete() || st.GradedSubmission != nil || st.EarnedPoints() != 0 || wt.llm.calls != 0 {
-		t.Errorf("%d calls, state %+v", wt.llm.calls, st)
+	if wt.llm.calls != 0 || logged.Len() > 0 {
+		t.Errorf("%d calls, logged %q; want neither", wt.llm.calls, logged.String())
 	}
 }
 
@@ -336,10 +341,17 @@ func TestEditedDuringRun(t *testing.T) {
 	if err := wt.db.CreateAssignment(second, nil, due.Add(-time.Hour)); err != nil {
 		t.Fatal(err)
 	}
+	content := &db.SubmissionContent{Answers: db.Answers{ByProblem: map[string]string{"1": "one"}}}
+	if _, err := wt.db.SaveSubmission("c/a2", content, due.Add(-time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	var prompts []string
 	wt.NewClient = func(config.GraderConfig) (Client, error) {
 		return clientFunc(func(ctx context.Context, r Request) (Reply, error) {
+			prompts = append(prompts, r.Messages[0].Text)
 			edited := *second
-			edited.Due = due.Add(time.Hour)
+			edited.Problems = []db.Problem{problem("1")}
+			edited.Problems[0].Statement = "Prove it carefully."
 			if err := wt.db.UpdateAssignment(&edited, nil, wt.now); err != nil {
 				t.Error(err)
 			}
@@ -347,11 +359,8 @@ func TestEditedDuringRun(t *testing.T) {
 		}), nil
 	}
 	wt.run()
-	if st := wt.state(); !st.Complete() {
-		t.Errorf("the first assignment wasn't graded: %+v", st)
-	}
-	if st, err := wt.db.GradingState("c/a2"); st != nil || err != nil {
-		t.Errorf("grading the second started before its new deadline: %+v, %v", st, err)
+	if len(prompts) != 2 || !strings.Contains(prompts[1], "Prove it carefully.") {
+		t.Errorf("the grader got %q; want the second assignment's prompt to have its new statement", prompts)
 	}
 }
 
@@ -391,15 +400,15 @@ func TestResumeGrading(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = wt.initGradingState(wt.assignment())
+	_, err = wt.initGradingState(wt.assignment(), wt.submissionID())
 	if err != nil {
 		t.Fatal(err)
 	}
-	err = wt.db.SaveProblemResult("c/a1", "1", &db.ProblemResult{EarnedPoints: 5, FeedbackSummary: "graded before"})
+	err = wt.db.SaveProblemResult(wt.submissionID(), "1", &db.ProblemResult{EarnedPoints: 5, FeedbackSummary: "graded before"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	err = wt.db.SaveProblemError("c/a1", "2", "bad", true)
+	err = wt.db.SaveProblemError(wt.submissionID(), "2", "bad", true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -420,7 +429,7 @@ func TestResumeGrading(t *testing.T) {
 	}
 }
 
-// If the server stops after some of the answers were graded, gradeAssignment
+// If the server stops after some of the answers were graded, gradeSubmission
 // returns an error, because the other answers still need grading.
 func TestStopWhileGrading(t *testing.T) {
 	wt := newWorkerTest(t, &fakeLLM{}, problem("1"), problem("2"))
@@ -429,7 +438,7 @@ func TestStopWhileGrading(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	state, err := wt.initGradingState(wt.assignment())
+	state, err := wt.initGradingState(wt.assignment(), wt.submissionID())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -441,9 +450,9 @@ func TestStopWhileGrading(t *testing.T) {
 			return wt.llm.Complete(ctx, r)
 		}), nil
 	}
-	err = wt.gradeAssignment(ctx, wt.assignment(), state)
+	err = wt.gradeSubmission(ctx, wt.assignment(), wt.submissionID(), state)
 	if !errors.Is(err, context.Canceled) {
-		t.Errorf("gradeAssignment = %v, want context.Canceled", err)
+		t.Errorf("gradeSubmission = %v, want context.Canceled", err)
 	}
 	st := wt.state()
 	if st.Problem("1").Result == nil || st.Problem("2").Result != nil || wt.llm.calls != 1 {

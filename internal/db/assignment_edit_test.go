@@ -84,8 +84,12 @@ func TestUpdateKeepsSubmittedWork(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	startTestGrading(t, d)
-	state, err := d.GradingState("c/a")
+	err = d.StartGrading(sub.ID, &SubmissionGradingState{GradingStartedAt: t0, ScheduledReturnAt: t0,
+		Problems: []*ProblemGradingState{{ProblemID: "1"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	state, err := d.GradingState(sub.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -96,7 +100,7 @@ func TestUpdateKeepsSubmittedWork(t *testing.T) {
 	if latest, err := d.LatestSubmission("c/a"); err != nil || latest == nil || *latest != sub {
 		t.Errorf("latest submission = %+v, %v; want %+v", latest, err, sub)
 	}
-	if got, err := d.GradingState("c/a"); err != nil || !reflect.DeepEqual(got, state) {
+	if got, err := d.GradingState(sub.ID); err != nil || !reflect.DeepEqual(got, state) {
 		t.Errorf("grading state = %+v, %v; want %+v", got, err, state)
 	}
 }
@@ -112,12 +116,15 @@ func TestProblemsLockedAfterDeadline(t *testing.T) {
 	}
 }
 
-func TestDueLockedOnceGrading(t *testing.T) {
+func TestDueLockedAfterDeadline(t *testing.T) {
 	d := openTest(t)
 	a := addTestAssignment(t, d)
-	startTestGrading(t, d)
-	a.Due = t0.Add(time.Hour)
-	expectErrors(t, d.UpdateAssignment(a, nil, t0), []string{"grading has started"})
+	deadline := a.Due
+	a.Due = deadline.Add(time.Hour)
+	expectErrors(t, d.UpdateAssignment(a, nil, deadline), []string{"the deadline has passed"})
+	if err := d.UpdateAssignment(a, nil, deadline.Add(-time.Second)); err != nil {
+		t.Errorf("before the deadline: %v", err)
+	}
 }
 
 func TestDelete(t *testing.T) {
@@ -128,8 +135,6 @@ func TestDelete(t *testing.T) {
 	expectErrors(t, d.DeleteCourse("none"), []string{"doesn't exist"})
 	expectErrors(t, d.DeleteAssignment("c/none"), []string{"doesn't exist"})
 
-	// An assignment graded as missed can be deleted.
-	startTestGrading(t, d)
 	if err := d.DeleteAssignment("c/a"); err != nil {
 		t.Fatal(err)
 	}
@@ -153,16 +158,5 @@ func TestDelete(t *testing.T) {
 	}
 	if co, err := d.Course("empty"); co != nil || err != nil {
 		t.Errorf("deleted course = %+v, %v", co, err)
-	}
-}
-
-// startTestGrading starts grading c/a, which has the problem 1, as if nothing
-// was submitted.
-func startTestGrading(t *testing.T, d *DB) {
-	t.Helper()
-	err := d.StartGrading("c/a", &AssignmentGradingState{GradingStartedAt: t0, ScheduledReturnAt: t0,
-		Problems: []*ProblemGradingState{{ProblemID: "1"}}})
-	if err != nil {
-		t.Fatal(err)
 	}
 }

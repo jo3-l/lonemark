@@ -58,9 +58,10 @@ func (w *Worker) Run(ctx context.Context) {
 	}
 }
 
-// GradeDueAssignments grades every assignment that is past due and not
-// completely graded. Errors are logged, and the next call tries again. Problems
-// it gave up on are left alone until they are reset with db.ForceResumeGrading.
+// GradeDueAssignments grades the latest submission to every assignment that is
+// past due, unless the submission is completely graded. Errors are logged, and
+// the next call tries again. Problems it gave up on are left alone until they
+// are reset with db.ForceResumeGrading.
 func (w *Worker) GradeDueAssignments(ctx context.Context) {
 	assignments, err := w.db.AllAssignments()
 	if err != nil {
@@ -78,7 +79,8 @@ func (w *Worker) GradeDueAssignments(ctx context.Context) {
 	}
 }
 
-// gradeIfDue grades an assignment if it is past due and not completely graded.
+// gradeIfDue grades the latest submission to an assignment if the assignment is
+// past due and the submission isn't completely graded.
 func (w *Worker) gradeIfDue(ctx context.Context, assignmentKey string) error {
 	// Read the assignment now rather than when the run started: it may have been
 	// edited or deleted while others were being graded.
@@ -89,18 +91,25 @@ func (w *Worker) gradeIfDue(ctx context.Context, assignmentKey string) error {
 	if assignment == nil || w.Now().Before(assignment.Due.Add(gradingGracePeriod)) {
 		return nil
 	}
-	state, err := w.db.GradingState(assignmentKey)
+	submission, err := w.db.LatestSubmission(assignmentKey)
+	if err != nil {
+		return err
+	}
+	if submission == nil {
+		return nil
+	}
+	state, err := w.db.GradingState(submission.ID)
 	if err != nil {
 		return err
 	}
 	if state != nil && len(problemsToGrade(state)) == 0 {
 		return nil
 	}
-	return w.startOrResumeGrading(ctx, assignment, state)
+	return w.startOrResumeGrading(ctx, assignment, submission.ID, state)
 }
 
 // problemsToGrade returns the problems that are neither graded nor given up.
-func problemsToGrade(state *db.AssignmentGradingState) []*db.ProblemGradingState {
+func problemsToGrade(state *db.SubmissionGradingState) []*db.ProblemGradingState {
 	var toGrade []*db.ProblemGradingState
 	for _, ps := range state.Problems {
 		if ps.Result == nil && !ps.GaveUp {
@@ -110,17 +119,17 @@ func problemsToGrade(state *db.AssignmentGradingState) []*db.ProblemGradingState
 	return toGrade
 }
 
-// startOrResumeGrading grades an assignment, continuing from state, or from a new
-// state if state is nil.
-func (w *Worker) startOrResumeGrading(ctx context.Context, assignment *db.Assignment, state *db.AssignmentGradingState) error {
+// startOrResumeGrading grades a submission to an assignment, continuing from
+// state, or from a new state if state is nil.
+func (w *Worker) startOrResumeGrading(ctx context.Context, assignment *db.Assignment, submissionID int64, state *db.SubmissionGradingState) error {
 	var err error
 	if state == nil {
-		state, err = w.initGradingState(assignment)
+		state, err = w.initGradingState(assignment, submissionID)
 		if err != nil {
 			return err
 		}
 	}
-	err = w.gradeAssignment(ctx, assignment, state)
+	err = w.gradeSubmission(ctx, assignment, submissionID, state)
 	if err != nil {
 		return err
 	}
@@ -128,29 +137,17 @@ func (w *Worker) startOrResumeGrading(ctx context.Context, assignment *db.Assign
 	return nil
 }
 
-// gradeAssignment grades the problems of an assignment that still need grading
+// gradeSubmission grades the problems of a submission that still need grading
 // according to state. The input state is not mutated.
-func (w *Worker) gradeAssignment(ctx context.Context, assignment *db.Assignment, state *db.AssignmentGradingState) error {
-	assignmentKey := assignment.Key()
-	if state.GradedSubmission == nil {
-		// The student submitted nothing.
-		for _, ps := range problemsToGrade(state) {
-			err := w.markUnanswered(assignmentKey, ps.ProblemID)
-			if err != nil {
-				return err
-			}
-		}
-		return nil
-	}
-
-	submission, err := w.db.SubmissionContent(state.GradedSubmission.ID)
+func (w *Worker) gradeSubmission(ctx context.Context, assignment *db.Assignment, submissionID int64, state *db.SubmissionGradingState) error {
+	submission, err := w.db.SubmissionContent(submissionID)
 	if err != nil {
 		return err
 	}
 	var answered []db.Problem // for the LLM to grade
 	for _, ps := range problemsToGrade(state) {
 		if submission.Answers.ByProblem[ps.ProblemID] == "" {
-			err = w.markUnanswered(assignmentKey, ps.ProblemID)
+			err = w.markUnanswered(submissionID, ps.ProblemID)
 			if err != nil {
 				return err
 			}
@@ -163,31 +160,26 @@ func (w *Worker) gradeAssignment(ctx context.Context, assignment *db.Assignment,
 		answered = append(answered, assignment.Problems[i])
 	}
 
-	return w.gradeAnswers(ctx, assignment, submission, answered)
+	return w.gradeAnswers(ctx, assignment, submissionID, submission, answered)
 }
 
 // markUnanswered saves a score of 0 for a problem without an answer.
-func (w *Worker) markUnanswered(assignmentKey, problemID string) error {
-	return w.db.SaveProblemResult(assignmentKey, problemID, &db.ProblemResult{FeedbackSummary: "No answer submitted."})
+func (w *Worker) markUnanswered(submissionID int64, problemID string) error {
+	return w.db.SaveProblemResult(submissionID, problemID, &db.ProblemResult{FeedbackSummary: "No answer submitted."})
 }
 
-// initGradingState saves and returns the state that grading an assignment begins
-// with. The submission to grade is the latest one.
-func (w *Worker) initGradingState(assignment *db.Assignment) (*db.AssignmentGradingState, error) {
-	submission, err := w.db.LatestSubmission(assignment.Key())
-	if err != nil {
-		return nil, err
-	}
+// initGradingState saves and returns the state that grading a submission to an
+// assignment begins with.
+func (w *Worker) initGradingState(assignment *db.Assignment, submissionID int64) (*db.SubmissionGradingState, error) {
 	jitter := time.Duration(rand.Float64() * float64(w.cfg.GradeJitter.Duration))
-	state := &db.AssignmentGradingState{
-		GradedSubmission:  submission,
+	state := &db.SubmissionGradingState{
 		GradingStartedAt:  w.Now(),
 		ScheduledReturnAt: assignment.Due.Add(w.cfg.GradeDelay.Duration + jitter).Truncate(time.Minute),
 	}
 	for _, p := range assignment.Problems {
 		state.Problems = append(state.Problems, &db.ProblemGradingState{ProblemID: p.ID})
 	}
-	err = w.db.StartGrading(assignment.Key(), state)
+	err := w.db.StartGrading(submissionID, state)
 	if err != nil {
 		return nil, err
 	}
@@ -196,7 +188,7 @@ func (w *Worker) initGradingState(assignment *db.Assignment) (*db.AssignmentGrad
 }
 
 // gradeAnswers grades a submission's answers to the given problems with the LLM.
-func (w *Worker) gradeAnswers(ctx context.Context, assignment *db.Assignment, submission *db.SubmissionContent, problems []db.Problem) error {
+func (w *Worker) gradeAnswers(ctx context.Context, assignment *db.Assignment, submissionID int64, submission *db.SubmissionContent, problems []db.Problem) error {
 	if len(problems) == 0 {
 		return nil
 	}
@@ -213,30 +205,30 @@ func (w *Worker) gradeAnswers(ctx context.Context, assignment *db.Assignment, su
 		}
 
 		req := NewGradingRequest(w.cfg.Grader.DefaultPrompt, assignment, problem, submission.Source, submission.Answers.ByProblem[problem.ID])
-		errs = append(errs, w.gradeAnswer(ctx, client, assignment.Key(), problem, req))
+		errs = append(errs, w.gradeAnswer(ctx, client, assignment.Key(), submissionID, problem, req))
 	}
 	return errors.Join(errs...)
 }
 
 // gradeAnswer grades the answer to one problem by sending req to the LLM, and
 // saves the outcome: the result, or why grading failed.
-func (w *Worker) gradeAnswer(ctx context.Context, client Client, assignmentKey string, problem db.Problem, req Request) error {
-	feedback, err := w.requestFeedback(ctx, client, assignmentKey, problem.ID, req)
+func (w *Worker) gradeAnswer(ctx context.Context, client Client, assignmentKey string, submissionID int64, problem db.Problem, req Request) error {
+	feedback, err := w.requestFeedback(ctx, client, assignmentKey, submissionID, problem.ID, req)
 	if err != nil {
-		return w.saveFailure(assignmentKey, problem.ID, err)
+		return w.saveFailure(assignmentKey, submissionID, problem.ID, err)
 	}
-	return w.db.SaveProblemResult(assignmentKey, problem.ID, feedback.ToResult(problem.Points))
+	return w.db.SaveProblemResult(submissionID, problem.ID, feedback.ToResult(problem.Points))
 }
 
 // saveFailure saves that grading a problem failed with gradingErr, and gives up
 // on the problem if retrying can't help or its LLM calls are used up.
-func (w *Worker) saveFailure(assignmentKey, problemID string, gradingErr error) error {
-	calls, err := w.db.LLMCallCount(assignmentKey, problemID)
+func (w *Worker) saveFailure(assignmentKey string, submissionID int64, problemID string, gradingErr error) error {
+	calls, err := w.db.LLMCallCount(submissionID, problemID)
 	if err != nil {
 		return errors.Join(gradingErr, err)
 	}
 	gaveUp := errors.Is(gradingErr, ErrFinal) || calls >= w.cfg.Grader.MaxCallsPerProblem
-	err = w.db.SaveProblemError(assignmentKey, problemID, gradingErr.Error(), gaveUp)
+	err = w.db.SaveProblemError(submissionID, problemID, gradingErr.Error(), gaveUp)
 	if gaveUp {
 		w.log.Printf("grader: %s: problem %s needs attention, gave up after %d calls: %v (to retry, use \"Regrade failed problems\" on the submission's admin page)", assignmentKey, problemID, calls, gradingErr)
 		return err
@@ -246,10 +238,10 @@ func (w *Worker) saveFailure(assignmentKey, problemID string, gradingErr error) 
 
 // requestFeedback sends req to the LLM and returns the feedback in its reply. If
 // the reply is invalid, it asks again until the problem's LLM calls are used up.
-func (w *Worker) requestFeedback(ctx context.Context, client Client, assignmentKey, problemID string, req Request) (*Feedback, error) {
+func (w *Worker) requestFeedback(ctx context.Context, client Client, assignmentKey string, submissionID int64, problemID string, req Request) (*Feedback, error) {
 	var invalidReplyErr error // what was wrong with the previous reply
 	for {
-		reply, err := w.callLLM(ctx, client, assignmentKey, problemID, req)
+		reply, err := w.callLLM(ctx, client, assignmentKey, submissionID, problemID, req)
 		if err != nil {
 			if invalidReplyErr != nil {
 				err = fmt.Errorf("%w (the previous reply was invalid: %v)", err, invalidReplyErr)
@@ -269,12 +261,12 @@ func (w *Worker) requestFeedback(ctx context.Context, client Client, assignmentK
 }
 
 // callLLM makes one LLM call for a problem, unless it has used up its max_calls_per_problem.
-func (w *Worker) callLLM(ctx context.Context, client Client, assignmentKey, problemID string, req Request) (Reply, error) {
+func (w *Worker) callLLM(ctx context.Context, client Client, assignmentKey string, submissionID int64, problemID string, req Request) (Reply, error) {
 	if ctx.Err() != nil {
 		return Reply{}, ctx.Err()
 	}
 	maxCalls := w.cfg.Grader.MaxCallsPerProblem
-	callNumber, err := w.db.StartLLMCall(assignmentKey, problemID, maxCalls)
+	callNumber, err := w.db.StartLLMCall(submissionID, problemID, maxCalls)
 	if errors.Is(err, db.ErrLLMCallLimit) {
 		return Reply{}, fmt.Errorf("%w: all %d calls used", ErrFinal, maxCalls)
 	}
@@ -285,7 +277,7 @@ func (w *Worker) callLLM(ctx context.Context, client Client, assignmentKey, prob
 	w.logCall(assignmentKey, problemID, callNumber, reply, err)
 
 	if errors.Is(err, ErrRejected) {
-		err = errors.Join(err, w.db.UncountLLMCall(assignmentKey, problemID))
+		err = errors.Join(err, w.db.UncountLLMCall(submissionID, problemID))
 	}
 	return reply, err
 }

@@ -89,10 +89,17 @@ func (n *ResultsNotifier) NotifyReturned(ctx context.Context) {
 	}
 }
 
-// notifyIfReturned announces an assignment's results on each channel that
-// hasn't handled them yet, if they are returned.
+// notifyIfReturned announces the results of an assignment's latest submission on
+// each channel that hasn't handled them yet, if they are returned.
 func (n *ResultsNotifier) notifyIfReturned(ctx context.Context, a *db.Assignment) error {
-	st, err := n.db.GradingState(a.Key())
+	submission, err := n.db.LatestSubmission(a.Key())
+	if err != nil {
+		return err
+	}
+	if submission == nil {
+		return nil
+	}
+	st, err := n.db.GradingState(submission.ID)
 	if err != nil {
 		return err
 	}
@@ -100,14 +107,13 @@ func (n *ResultsNotifier) notifyIfReturned(ctx context.Context, a *db.Assignment
 	if st == nil || !st.ResultsVisibleAt(now) {
 		return nil
 	}
-	done, err := n.db.NotifiedChannels(a.Key())
+	done, err := n.db.NotifiedChannels(submission.ID)
 	if err != nil {
 		return err
 	}
 
-	// Channels send nothing for a missed assignment, whose score was shown at
-	// the deadline, or for results returned more than maxLateness ago.
-	silent := st.GradedSubmission == nil || now.Sub(st.ScheduledReturnAt) > maxLateness
+	// Channels send nothing for results returned more than maxLateness ago.
+	silent := now.Sub(st.ScheduledReturnAt) > maxLateness
 	var errs []error
 	for _, c := range n.channels {
 		if slices.Contains(done, c.Name()) {
@@ -120,7 +126,7 @@ func (n *ResultsNotifier) notifyIfReturned(ctx context.Context, a *db.Assignment
 			}
 			n.log.Printf("notify: %s: sent %s notification", a.Key(), c.Name())
 		}
-		errs = append(errs, n.db.MarkNotified(a.Key(), c.Name()))
+		errs = append(errs, n.db.MarkNotified(submission.ID, c.Name()))
 	}
 	return errors.Join(errs...)
 }

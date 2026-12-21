@@ -96,10 +96,9 @@ type Answers struct {
 	ByProblem map[string]string // problem id -> answer source; "" if unanswered
 }
 
-// AssignmentGradingState is the grading of one assignment, from when it
+// SubmissionGradingState is the grading of one submission, from when it
 // starts.
-type AssignmentGradingState struct {
-	GradedSubmission  *Submission // nil if nothing was submitted
+type SubmissionGradingState struct {
 	GradingStartedAt  time.Time
 	ScheduledReturnAt time.Time // when the student may see the results
 	Problems          []*ProblemGradingState
@@ -136,26 +135,26 @@ type Comment struct {
 	Serious   bool    `json:"serious,omitzero"`
 }
 
-// Complete reports whether every problem in the assignment has been graded.
-func (st *AssignmentGradingState) Complete() bool {
+// Complete reports whether every problem of the submission has been graded.
+func (st *SubmissionGradingState) Complete() bool {
 	return !slices.ContainsFunc(st.Problems, func(p *ProblemGradingState) bool { return p.Result == nil })
 }
 
 // NeedsAttention reports whether grading gave up on some problem, either
 // because it reached the LLM call limit or because of an error that retrying
 // wouldn't fix.
-func (st *AssignmentGradingState) NeedsAttention() bool {
+func (st *SubmissionGradingState) NeedsAttention() bool {
 	return slices.ContainsFunc(st.Problems, func(p *ProblemGradingState) bool {
 		return p.Result == nil && p.GaveUp
 	})
 }
 
 // ResultsVisibleAt reports whether the student may see the results at time t.
-func (st *AssignmentGradingState) ResultsVisibleAt(t time.Time) bool {
+func (st *SubmissionGradingState) ResultsVisibleAt(t time.Time) bool {
 	return st.Complete() && !t.Before(st.ScheduledReturnAt)
 }
 
-func (st *AssignmentGradingState) Problem(id string) *ProblemGradingState {
+func (st *SubmissionGradingState) Problem(id string) *ProblemGradingState {
 	for _, p := range st.Problems {
 		if p.ProblemID == id {
 			return p
@@ -166,7 +165,7 @@ func (st *AssignmentGradingState) Problem(id string) *ProblemGradingState {
 
 // EarnedPoints returns the total points earned on the problems graded so far,
 // including bonus problems.
-func (st *AssignmentGradingState) EarnedPoints() float64 {
+func (st *SubmissionGradingState) EarnedPoints() float64 {
 	var total float64
 	for _, p := range st.Problems {
 		if p.Result != nil {

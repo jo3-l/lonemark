@@ -73,35 +73,41 @@ func newNotifierTest(t *testing.T) *notifierTest {
 	return nt
 }
 
-// grade grades the assignment, with its results returned at returnAt. If
-// submitted, it grades a submission; otherwise there's none.
-func (nt *notifierTest) grade(submitted bool) {
+// grade grades a new submission, with its results returned at returnAt.
+func (nt *notifierTest) grade() {
 	nt.t.Helper()
-	nt.startGrading(submitted)
+	nt.startGrading()
 	nt.finishGrading()
 }
 
-func (nt *notifierTest) startGrading(submitted bool) {
+func (nt *notifierTest) startGrading() {
 	nt.t.Helper()
-	st := &db.AssignmentGradingState{GradingStartedAt: due, ScheduledReturnAt: returnAt,
+	st := &db.SubmissionGradingState{GradingStartedAt: due, ScheduledReturnAt: returnAt,
 		Problems: []*db.ProblemGradingState{{ProblemID: "1"}}}
-	if submitted {
-		sub, err := nt.db.SaveSubmission("cs341/a3", &db.SubmissionContent{}, due.Add(-time.Hour))
-		if err != nil {
-			nt.t.Fatal(err)
-		}
-		st.GradedSubmission = &sub
+	sub, err := nt.db.SaveSubmission("cs341/a3", &db.SubmissionContent{}, due.Add(-time.Hour))
+	if err != nil {
+		nt.t.Fatal(err)
 	}
-	if err := nt.db.StartGrading("cs341/a3", st); err != nil {
+	if err := nt.db.StartGrading(sub.ID, st); err != nil {
 		nt.t.Fatal(err)
 	}
 }
 
 func (nt *notifierTest) finishGrading() {
 	nt.t.Helper()
-	if err := nt.db.SaveProblemResult("cs341/a3", "1", &db.ProblemResult{EarnedPoints: 4}); err != nil {
+	if err := nt.db.SaveProblemResult(nt.submissionID(), "1", &db.ProblemResult{EarnedPoints: 4}); err != nil {
 		nt.t.Fatal(err)
 	}
+}
+
+// submissionID returns the ID of the latest submission.
+func (nt *notifierTest) submissionID() int64 {
+	nt.t.Helper()
+	latest, err := nt.db.LatestSubmission("cs341/a3")
+	if err != nil || latest == nil {
+		nt.t.Fatalf("latest submission = %v, %v", latest, err)
+	}
+	return latest.ID
 }
 
 func (nt *notifierTest) run() { nt.NotifyReturned(context.Background()) }
@@ -117,7 +123,7 @@ func (nt *notifierTest) wantSent(a, b int) {
 // wantDone checks which channels have handled the results.
 func (nt *notifierTest) wantDone(want ...string) {
 	nt.t.Helper()
-	got, err := nt.db.NotifiedChannels("cs341/a3")
+	got, err := nt.db.NotifiedChannels(nt.submissionID())
 	slices.Sort(got)
 	if err != nil || !slices.Equal(got, want) {
 		nt.t.Fatalf("NotifiedChannels = %v, %v; want %v", got, err, want)
@@ -127,7 +133,7 @@ func (nt *notifierTest) wantDone(want ...string) {
 func TestNotifiesOncePerChannel(t *testing.T) {
 	nt := newNotifierTest(t)
 	nt.run()
-	nt.grade(true)
+	nt.grade()
 	nt.now = returnAt.Add(-time.Minute)
 	nt.run()
 	nt.wantSent(0, 0)
@@ -143,17 +149,17 @@ func TestNotifiesOncePerChannel(t *testing.T) {
 	nt.wantDone("a", "b")
 
 	// Regrading announces the new results.
-	if _, err := nt.db.DeleteGradingState("cs341/a3"); err != nil {
+	if _, err := nt.db.DeleteGradingState(nt.submissionID()); err != nil {
 		t.Fatal(err)
 	}
-	nt.grade(true)
+	nt.grade()
 	nt.run()
 	nt.wantSent(2, 2)
 }
 
 func TestRetriesOnlyFailedChannel(t *testing.T) {
 	nt := newNotifierTest(t)
-	nt.grade(true)
+	nt.grade()
 	nt.b.fail = true
 	nt.run()
 	nt.wantSent(1, 0)
@@ -168,7 +174,7 @@ func TestRetriesOnlyFailedChannel(t *testing.T) {
 
 func TestNotifiesIncompleteGradingOnceComplete(t *testing.T) {
 	nt := newNotifierTest(t)
-	nt.startGrading(true)
+	nt.startGrading()
 	nt.run()
 	nt.wantSent(0, 0)
 	nt.finishGrading()
@@ -176,22 +182,13 @@ func TestNotifiesIncompleteGradingOnceComplete(t *testing.T) {
 	nt.wantSent(1, 1)
 }
 
-func TestHandledWithoutSending(t *testing.T) {
-	for name, setup := range map[string]func(nt *notifierTest){
-		"late": func(nt *notifierTest) {
-			nt.grade(true)
-			nt.now = returnAt.Add(maxLateness + time.Minute)
-		},
-		"missed": func(nt *notifierTest) { nt.grade(false) },
-	} {
-		t.Run(name, func(t *testing.T) {
-			nt := newNotifierTest(t)
-			setup(nt)
-			nt.run()
-			nt.wantSent(0, 0)
-			nt.wantDone("a", "b")
-		})
-	}
+func TestLateResultsHandledWithoutSending(t *testing.T) {
+	nt := newNotifierTest(t)
+	nt.grade()
+	nt.now = returnAt.Add(maxLateness + time.Minute)
+	nt.run()
+	nt.wantSent(0, 0)
+	nt.wantDone("a", "b")
 }
 
 func TestReturnedMessage(t *testing.T) {
@@ -239,7 +236,7 @@ func TestNtfySender(t *testing.T) {
 
 func TestChannelTurnedOnLater(t *testing.T) {
 	nt := newNotifierTest(t)
-	nt.grade(true)
+	nt.grade()
 	channels := nt.channels
 	nt.channels = nil
 	nt.run()

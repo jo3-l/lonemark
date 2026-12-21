@@ -135,5 +135,5 @@ shows them, and the grader grades them, with the current assignment:
   don't change, but are shown out of the new points. If you have to,
   ask the user to press "Regrade all problems" on the submission's admin page
   once results are returned.
-- The due date can't be changed once grading starts.
+- The due date can't be changed after the deadline.
 - The return time is fixed when grading starts. Regrading sets it again.

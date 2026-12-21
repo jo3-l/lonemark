@@ -20,9 +20,9 @@ func TestSummarizeGrading(t *testing.T) {
 	beforeReturn, afterReturn := due.Add(time.Hour), due.Add(3*time.Hour)
 	a := &db.Assignment{Due: due, Problems: []db.Problem{{ID: "1", Points: 4}, {ID: "2", Points: 4}}}
 	submission := &db.Submission{ID: 1, SubmittedAt: due.Add(-time.Hour)}
-	grading := func(second db.ProblemGradingState) *db.AssignmentGradingState {
+	grading := func(second db.ProblemGradingState) *db.SubmissionGradingState {
 		second.ProblemID = "2"
-		return &db.AssignmentGradingState{GradedSubmission: submission, ScheduledReturnAt: returnAt,
+		return &db.SubmissionGradingState{ScheduledReturnAt: returnAt,
 			Problems: []*db.ProblemGradingState{{ProblemID: "1", Result: &db.ProblemResult{EarnedPoints: 3}}, &second}}
 	}
 	returns := "Results are returned " + formatDue(returnAt) + "."
@@ -30,7 +30,7 @@ func TestSummarizeGrading(t *testing.T) {
 	for _, tc := range []struct {
 		name   string
 		latest *db.Submission
-		state  *db.AssignmentGradingState
+		state  *db.SubmissionGradingState
 		now    time.Time
 		want   gradingSummary
 	}{
@@ -125,12 +125,12 @@ func TestAdminReturnNow(t *testing.T) {
 		t.Fatal(err)
 	}
 	site.now = testDue.Add(time.Hour)
-	err = site.db.StartGrading("c/a", &db.AssignmentGradingState{GradedSubmission: latest, GradingStartedAt: site.now,
+	err = site.db.StartGrading(latest.ID, &db.SubmissionGradingState{GradingStartedAt: site.now,
 		ScheduledReturnAt: testDue.Add(24 * time.Hour), Problems: []*db.ProblemGradingState{{ProblemID: "1"}}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	err = site.db.SaveProblemResult("c/a", "1", &db.ProblemResult{EarnedPoints: 3, FeedbackSummary: "Nice proof"})
+	err = site.db.SaveProblemResult(latest.ID, "1", &db.ProblemResult{EarnedPoints: 3, FeedbackSummary: "Nice proof"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -150,12 +150,12 @@ func TestAdminRegradeFailed(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	err = site.db.StartGrading("c/a", &db.AssignmentGradingState{GradedSubmission: latest, GradingStartedAt: site.now, ScheduledReturnAt: site.now,
+	err = site.db.StartGrading(latest.ID, &db.SubmissionGradingState{GradingStartedAt: site.now, ScheduledReturnAt: site.now,
 		Problems: []*db.ProblemGradingState{{ProblemID: "1"}}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := site.db.SaveProblemError("c/a", "1", "the model refused", true); err != nil {
+	if err := site.db.SaveProblemError(latest.ID, "1", "the model refused", true); err != nil {
 		t.Fatal(err)
 	}
 	body := site.get("/admin/a/c/a/submission").Body.String()
@@ -168,11 +168,11 @@ func TestAdminRegradeFailed(t *testing.T) {
 		t.Error("the page offers to regrade all problems before results are returned")
 	}
 	site.mustAccept("/admin/a/c/a/submission/regrade-failed", nil)
-	state, err := site.db.GradingState("c/a")
+	state, err := site.db.GradingState(latest.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if state.NeedsAttention() || state.GradedSubmission == nil || state.GradedSubmission.ID != latest.ID {
-		t.Errorf("state = %+v; want the same submission, to be graded again", state)
+	if state == nil || state.NeedsAttention() {
+		t.Errorf("state = %+v; want it to be graded again", state)
 	}
 }

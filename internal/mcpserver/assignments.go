@@ -120,7 +120,7 @@ type updateAssignmentArgs struct {
 	Assignment     string          `json:"assignment" jsonschema:"e.g. cs341/a3"`
 	Title          *string         `json:"title,omitempty"`
 	ShortTitle     *string         `json:"short_title,omitempty"`
-	Due            *time.Time      `json:"due,omitempty" jsonschema:"with a UTC offset, e.g. 2026-12-20T23:59:00-05:00; can't change once grading has started"`
+	Due            *time.Time      `json:"due,omitempty" jsonschema:"with a UTC offset, e.g. 2026-12-20T23:59:00-05:00; can't change after the deadline"`
 	Number         *string         `json:"number,omitempty"`
 	Code           *string         `json:"code,omitempty"`
 	GradingNotes   *string         `json:"grading_notes,omitempty"`

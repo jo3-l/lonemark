@@ -18,8 +18,8 @@ const (
 type progress struct {
 	Status     status
 	Assignment *db.Assignment
-	Submission *db.Submission             // latest upload; once grading starts, the graded one
-	Grading    *db.AssignmentGradingState // set when returned
+	Submission *db.Submission             // the latest one, or nil if nothing was submitted
+	Grading    *db.SubmissionGradingState // set when returned
 	Missed     bool                       // past due with nothing submitted
 	Stuck      bool                       // grading, but it needs someone's attention to finish
 	Score      float64                    // known when Scored()
@@ -45,20 +45,28 @@ func (p progress) result(problemID string) *db.ProblemResult {
 
 // progress reads where an assignment stands at now.
 func (s *Server) progress(a *db.Assignment, now time.Time) (progress, error) {
-	latest, err := s.db.LatestSubmission(a.Key())
-	if err != nil {
-		return progress{}, err
-	}
-	st, err := s.db.GradingState(a.Key())
+	latest, st, err := s.latestSubmission(a)
 	if err != nil {
 		return progress{}, err
 	}
 	return progressOf(a, latest, st, now), nil
 }
 
+// latestSubmission reads the latest submission to an assignment and its grading
+// state. The submission is nil if nothing was submitted, and the state is nil if
+// its grading hasn't started.
+func (s *Server) latestSubmission(a *db.Assignment) (*db.Submission, *db.SubmissionGradingState, error) {
+	latest, err := s.db.LatestSubmission(a.Key())
+	if err != nil || latest == nil {
+		return nil, nil, err
+	}
+	st, err := s.db.GradingState(latest.ID)
+	return latest, st, err
+}
+
 // progressOf is where a stands at now, given its latest submission (nil if
-// nothing was submitted) and grading state (nil if grading hasn't started).
-func progressOf(a *db.Assignment, latest *db.Submission, st *db.AssignmentGradingState, now time.Time) progress {
+// nothing was submitted) and its grading state (nil if grading hasn't started).
+func progressOf(a *db.Assignment, latest *db.Submission, st *db.SubmissionGradingState, now time.Time) progress {
 	p := progress{Assignment: a, Submission: latest}
 	p.Points, p.Bonus = a.TotalPoints()
 	if now.Before(a.Due) {
@@ -68,7 +76,6 @@ func progressOf(a *db.Assignment, latest *db.Submission, st *db.AssignmentGradin
 
 	p.Status = statusGrading
 	if st != nil {
-		p.Submission = st.GradedSubmission
 		p.Stuck = st.NeedsAttention()
 		if st.ResultsVisibleAt(now) {
 			p.Status, p.Grading = statusReturned, st

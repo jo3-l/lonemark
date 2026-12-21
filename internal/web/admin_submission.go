@@ -38,12 +38,7 @@ func (s *Server) adminSubmission(w http.ResponseWriter, r *http.Request) {
 	if a == nil {
 		return
 	}
-	latest, err := s.db.LatestSubmission(a.Key())
-	if err != nil {
-		s.serverError(w, err)
-		return
-	}
-	state, err := s.db.GradingState(a.Key())
+	latest, state, err := s.latestSubmission(a)
 	if err != nil {
 		s.serverError(w, err)
 		return
@@ -74,7 +69,7 @@ func (s *Server) adminSubmission(w http.ResponseWriter, r *http.Request) {
 
 // summarizeGrading describes the grading of an assignment that stands at p.
 // state is nil if grading hasn't started.
-func summarizeGrading(p progress, state *db.AssignmentGradingState, now time.Time) gradingSummary {
+func summarizeGrading(p progress, state *db.SubmissionGradingState, now time.Time) gradingSummary {
 	switch {
 	case p.Status == statusOpen:
 		return gradingSummary{Title: "Not graded yet", Message: "Grading starts after the deadline."}
@@ -110,14 +105,14 @@ func summarizeGrading(p progress, state *db.AssignmentGradingState, now time.Tim
 	return summary
 }
 
-// adminReturnNow returns the results of an assignment without waiting for their
-// scheduled time.
+// adminReturnNow returns the results of the latest submission without waiting
+// for their scheduled time.
 func (s *Server) adminReturnNow(w http.ResponseWriter, r *http.Request) {
-	a := s.lookupAssignment(w, r)
-	if a == nil {
+	a, submission := s.lookupLatestSubmission(w, r)
+	if submission == nil {
 		return
 	}
-	if err := s.db.ReturnResultsEarly(a.Key(), s.Now()); err != nil {
+	if err := s.db.ReturnResultsEarly(submission.ID, s.Now()); err != nil {
 		s.serverError(w, err)
 		return
 	}
@@ -126,27 +121,46 @@ func (s *Server) adminReturnNow(w http.ResponseWriter, r *http.Request) {
 
 // adminRegradeFailed lets the grader try again on the problems that it gave up on.
 func (s *Server) adminRegradeFailed(w http.ResponseWriter, r *http.Request) {
-	a := s.lookupAssignment(w, r)
-	if a == nil {
+	a, submission := s.lookupLatestSubmission(w, r)
+	if submission == nil {
 		return
 	}
-	if _, err := s.db.ForceResumeGrading(a.Key()); err != nil {
+	if _, err := s.db.ForceResumeGrading(submission.ID); err != nil {
 		s.serverError(w, err)
 		return
 	}
 	http.Redirect(w, r, adminSubmissionHref(a), http.StatusSeeOther)
 }
 
-// adminRegradeAll discards the results of an assignment, so that the grader
-// starts over.
+// adminRegradeAll discards the results of the latest submission, so that the
+// grader starts over.
 func (s *Server) adminRegradeAll(w http.ResponseWriter, r *http.Request) {
-	a := s.lookupAssignment(w, r)
-	if a == nil {
+	a, submission := s.lookupLatestSubmission(w, r)
+	if submission == nil {
 		return
 	}
-	if _, err := s.db.DeleteGradingState(a.Key()); err != nil {
+	if _, err := s.db.DeleteGradingState(submission.ID); err != nil {
 		s.serverError(w, err)
 		return
 	}
 	http.Redirect(w, r, adminSubmissionHref(a), http.StatusSeeOther)
+}
+
+// lookupLatestSubmission finds the assignment named in the URL and its latest
+// submission. If either doesn't exist or can't be read, it responds with an error
+// and returns a nil submission.
+func (s *Server) lookupLatestSubmission(w http.ResponseWriter, r *http.Request) (*db.Assignment, *db.Submission) {
+	a := s.lookupAssignment(w, r)
+	if a == nil {
+		return nil, nil
+	}
+	latest, err := s.db.LatestSubmission(a.Key())
+	if err != nil {
+		s.serverError(w, err)
+		return nil, nil
+	}
+	if latest == nil {
+		http.NotFound(w, r)
+	}
+	return a, latest
 }
