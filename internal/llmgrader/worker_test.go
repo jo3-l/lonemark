@@ -289,21 +289,27 @@ func TestGradeEditedAssignment(t *testing.T) {
 	}
 }
 
-// A problem removed while it's being graded isn't given up or graded as
-// unanswered: grading resumes once it's back.
-func TestProblemRemovedWhileGrading(t *testing.T) {
-	wt := newAnsweredTest(t, &fakeLLM{fail: true})
-	wt.run()
-	wt.llm.fail = false
-	wt.replaceProblems(problem("9"))
-	wt.run()
-	if st := wt.state(); st.Complete() || st.NeedsAttention() || wt.llm.calls != 1 {
-		t.Errorf("removed: %d calls, state %+v", wt.llm.calls, st)
+// If an assignment is regraded during an LLM call, the reply to that call isn't
+// saved, and the next run starts over.
+func TestRegradeDuringCall(t *testing.T) {
+	wt := newAnsweredTest(t, &fakeLLM{})
+	wt.NewClient = func(config.GraderConfig) (Client, error) {
+		return clientFunc(func(ctx context.Context, r Request) (Reply, error) {
+			if wt.llm.calls == 0 {
+				if ok, err := wt.db.DeleteGradingState("c/a1"); !ok || err != nil {
+					t.Errorf("DeleteGradingState = %v, %v", ok, err)
+				}
+			}
+			return wt.llm.Complete(ctx, r)
+		}), nil
 	}
-	wt.replaceProblems(problem("1"))
 	wt.run()
-	if st := wt.state(); !st.Complete() {
-		t.Errorf("put back: state %+v", st)
+	if st, err := wt.db.GradingState("c/a1"); st != nil || err != nil {
+		t.Errorf("after the interrupted run: state %+v, %v; want none", st, err)
+	}
+	wt.run()
+	if st := wt.state(); !st.Complete() || wt.llm.calls != 2 {
+		t.Errorf("after the next run: %d calls, state %+v", wt.llm.calls, st)
 	}
 }
 

@@ -20,34 +20,7 @@
 </section>
 
 {{if and .Notice.Err (not .Open)}}{{template "upload-outcome" .}}{{end}}
-{{range .Problems}}
-<article class="card" id="{{.Anchor}}">
-  <div class="ch">
-    <h2>Q{{.ID}}{{if .Bonus}} <span class="bonus">Bonus</span>{{end}}</h2>
-    <span class="sb {{.ScoreClass}}">{{if .Earned}}<span class="e">{{.Earned}}</span>{{else}}<span class="e blank">–</span>{{end}}<span class="out">/ {{.Points}}</span></span>
-  </div>
-  {{if .StatementErr}}<div class="err">This statement doesn't compile:<pre>{{.StatementErr}}</pre></div>
-  {{else}}<div class="typ stmt">{{.Statement}}</div>{{end}}
-  <div class="hair"></div>
-  {{with .Answer}}
-  {{if .Feedback}}<div class="split">{{end}}
-  {{if .Err}}<div class="typ" style="min-width:0"><div class="err">This answer couldn't be rendered:<pre>{{.Err}}</pre></div><pre class="src">{{.Source}}</pre></div>
-  {{else if .Source}}<div class="typ">{{.HTML}}</div>
-  {{else}}<p class="none">No answer submitted.</p>{{end}}
-  {{with .Feedback}}
-    <aside class="fb" aria-label="Grader feedback">
-      <div class="typ">{{.Summary}}</div>
-      {{range .Comments}}
-      <div class="cm{{if not .N}} static{{end}}"{{if .N}} role="button" tabindex="0" data-c="{{.N}}"{{end}}>
-        <span class="n{{if .Serious}} bad{{end}}">{{if .N}}{{.N}}{{else}}·{{end}}</span><div class="typ">{{.HTML}}</div>{{if .Ded}}<span class="ded">−{{.Ded}}</span>{{end}}
-      </div>
-      {{end}}
-    </aside>
-  </div>
-  {{end}}
-  {{end}}
-</article>
-{{end}}
+{{template "problem-cards" .Problems}}
 
 {{if .Open}}
 <section class="card" id="submit">
@@ -96,25 +69,8 @@ if (form) {
   // Going back to this page can restore it as it was while the upload was being checked.
   addEventListener('pageshow', () => showChecking(false));
 }
-
-// Click a comment to emphasize its highlight in the answer (and vice versa).
-function toggle(e) {
-  const clicked = e.target.closest('.cm[data-c], mark[data-c]');
-  if (!clicked) return;
-  const card = clicked.closest('.card'), n = clicked.dataset.c;
-  const turnOn = !clicked.classList.contains('on');
-  for (const el of card.querySelectorAll('.on')) el.classList.remove('on');
-  if (!turnOn) return;
-  for (const el of card.querySelectorAll(`[data-c="${n}"]`)) el.classList.add('on');
-  if (clicked.tagName !== 'MARK') {
-    card.querySelector(`mark[data-c="${n}"]`)?.scrollIntoView({block: 'nearest', behavior: 'smooth'});
-  }
-}
-document.addEventListener('click', toggle);
-document.addEventListener('keydown', (e) => {
-  if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('.cm[data-c]')) { e.preventDefault(); toggle(e); }
-});
 </script>
+{{template "highlight-script"}}
 {{template "foot" .}}{{end}}
 
 {{define "upload-outcome"}}
@@ -152,4 +108,58 @@ document.addEventListener('keydown', (e) => {
     <div class="checking" role="status" hidden><span></span><div class="track"><div></div></div></div>
   </div>
 </form>
+{{end}}
+
+{{/* The problems with their answers, scores and feedback. */}}
+{{define "problem-cards"}}
+{{range .}}
+<article class="card" id="{{.Anchor}}">
+  <div class="ch">
+    <h2>Q{{.ID}}{{if .Bonus}} <span class="bonus">Bonus</span>{{end}}</h2>
+    <span class="sb {{.ScoreClass}}">{{if .Earned}}<span class="e">{{.Earned}}</span>{{else}}<span class="e blank">–</span>{{end}}<span class="out">/ {{.Points}}</span></span>
+  </div>
+  {{if .StatementErr}}<div class="err">This statement doesn't compile:<pre>{{.StatementErr}}</pre></div>
+  {{else}}<div class="typ stmt">{{.Statement}}</div>{{end}}
+  <div class="hair"></div>
+  {{with .Answer}}
+  {{if .Feedback}}<div class="split">{{end}}
+  {{if .Err}}<div class="typ" style="min-width:0"><div class="err">This answer couldn't be rendered:<pre>{{.Err}}</pre></div><pre class="src">{{.Source}}</pre></div>
+  {{else if .Source}}<div class="typ">{{.HTML}}</div>
+  {{else}}<p class="none">No answer submitted.</p>{{end}}
+  {{with .Feedback}}
+    <aside class="fb" aria-label="Grader feedback">
+      <div class="typ">{{.Summary}}</div>
+      {{range .Comments}}
+      <div class="cm{{if not .N}} static{{end}}"{{if .N}} role="button" tabindex="0" data-c="{{.N}}"{{end}}>
+        <span class="n{{if .Serious}} bad{{end}}">{{if .N}}{{.N}}{{else}}·{{end}}</span><div class="typ">{{.HTML}}</div>{{if .Ded}}<span class="ded">−{{.Ded}}</span>{{end}}
+      </div>
+      {{end}}
+    </aside>
+  </div>
+  {{end}}
+  {{end}}
+</article>
+{{end}}
+{{end}}
+
+{{define "highlight-script"}}
+<script type="module">
+// Click a comment to emphasize its highlight in the answer (and vice versa).
+function toggle(e) {
+  const clicked = e.target.closest('.cm[data-c], mark[data-c]');
+  if (!clicked) return;
+  const card = clicked.closest('.card'), n = clicked.dataset.c;
+  const turnOn = !clicked.classList.contains('on');
+  for (const el of card.querySelectorAll('.on')) el.classList.remove('on');
+  if (!turnOn) return;
+  for (const el of card.querySelectorAll(`[data-c="${n}"]`)) el.classList.add('on');
+  if (clicked.tagName !== 'MARK') {
+    card.querySelector(`mark[data-c="${n}"]`)?.scrollIntoView({block: 'nearest', behavior: 'smooth'});
+  }
+}
+document.addEventListener('click', toggle);
+document.addEventListener('keydown', (e) => {
+  if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('.cm[data-c]')) { e.preventDefault(); toggle(e); }
+});
+</script>
 {{end}}

@@ -129,9 +129,11 @@ shows them, and the grader grades them, with the current assignment:
   answers already submitted would be graded against the new question.
 - Don't change a problem's id or remove the problem. Its answers would no
   longer be shown or graded, and a problem with a new id counts as unanswered.
+  After the deadline, both are rejected.
 - Don't remove or rename a figure, as answers may use it.
 - Don't change points or bonus once grading starts. Scores already given
   don't change, but are shown out of the new points. If you have to,
-  run `lonemark regrade`.
+  ask the user to press "Regrade all problems" on the submission's admin page
+  once results are returned.
 - The due date can't be changed once grading starts.
 - The return time is fixed when grading starts. Regrading sets it again.

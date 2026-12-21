@@ -52,7 +52,7 @@ func (d *DB) CreateAssignment(a *Assignment, files map[string][]byte, now time.T
 // of its figures, with edited and files.
 //
 // The due date can't be moved to before now, and can't be changed once grading has
-// started.
+// started. Problems can't be removed after the deadline.
 func (d *DB) UpdateAssignment(edited *Assignment, files map[string][]byte, now time.Time) error {
 	if err := validateAssignment(edited, files); err != nil {
 		return err
@@ -82,6 +82,15 @@ func (d *DB) UpdateAssignment(edited *Assignment, files map[string][]byte, now t
 			}
 			if edited.Due.Before(now) {
 				return errors.New("the new due date is in the past")
+			}
+		}
+
+		if !now.Before(edited.Due) {
+			editedProblems := problemsByID(edited)
+			for _, p := range old.Problems {
+				if _, kept := editedProblems[p.ID]; !kept {
+					return fmt.Errorf("problem %s can't be removed, since the deadline has passed", p.ID)
+				}
 			}
 		}
 

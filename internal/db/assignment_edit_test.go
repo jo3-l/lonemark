@@ -76,7 +76,7 @@ func TestRejectedEdits(t *testing.T) {
 	}
 }
 
-// Submissions and grading are kept when the problems they belong to are replaced.
+// Submissions and grading are kept when the problems they belong to are edited.
 func TestUpdateKeepsSubmittedWork(t *testing.T) {
 	d := openTest(t)
 	a := addTestAssignment(t, d)
@@ -89,7 +89,7 @@ func TestUpdateKeepsSubmittedWork(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	a.Problems = []Problem{{ID: "9", Points: 1, Statement: "New."}}
+	a.Problems[0].Points, a.Problems[0].Statement = 1, "New."
 	if err := d.UpdateAssignment(a, nil, t0); err != nil {
 		t.Fatal(err)
 	}
@@ -98,6 +98,17 @@ func TestUpdateKeepsSubmittedWork(t *testing.T) {
 	}
 	if got, err := d.GradingState("c/a"); err != nil || !reflect.DeepEqual(got, state) {
 		t.Errorf("grading state = %+v, %v; want %+v", got, err, state)
+	}
+}
+
+// Removing a problem after the deadline would orphan its answers and grading.
+func TestProblemsLockedAfterDeadline(t *testing.T) {
+	d := openTest(t)
+	a := addTestAssignment(t, d)
+	a.Problems = []Problem{{ID: "9", Points: 1, Statement: "New."}}
+	expectErrors(t, d.UpdateAssignment(a, nil, a.Due), []string{"problem 1 can't be removed"})
+	if err := d.UpdateAssignment(a, nil, a.Due.Add(-time.Second)); err != nil {
+		t.Errorf("before the deadline: %v", err)
 	}
 }
 

@@ -1,6 +1,7 @@
 package web
 
 import (
+	"context"
 	"fmt"
 	"html/template"
 	"net/http"
@@ -14,19 +15,24 @@ import (
 // status: only which parts are filled in changes.
 type assignmentView struct {
 	page
+	submissionView
 	CourseHref, CourseLabel string
-	Meta                    []string // muted line under the title
 	TemplateHref            string
 	SubmitHref              string
 	UploadTypes             string // the file input's accept attribute
 	Open                    bool
 	DueAt, Left             string // while open
-	Pct                     string // total, "" until known
-	Grading                 string // shown instead of the score until it's known
-	PointsLine              string // "25 points", "25 points + 5 bonus" or "21.5/30"
-	Problems                []problemView
 	Notice                  uploadNotice
 	SubmittedAt             string
+}
+
+// submissionView is the part of a submission that students and admins both see.
+type submissionView struct {
+	Meta       []string // muted line under the title
+	Pct        string   // total, "" until known
+	Grading    string   // shown instead of the score until it's known
+	PointsLine string   // "25 points", "25 points + 5 bonus" or "21.5/30"
+	Problems   []problemView
 }
 
 type problemView struct {
@@ -94,25 +100,15 @@ func (s *Server) showAssignment(w http.ResponseWriter, r *http.Request, a *db.As
 	pg.Current = a.Course.ID
 	pg.Crumbs = []crumb{{"Courses", "/"}, {courseLabel(a.Course), courseHref(a.Course)}, {a.ShortName(), ""}}
 	v := assignmentView{
-		page:         pg,
-		CourseHref:   courseHref(a.Course),
-		CourseLabel:  courseLabel(a.Course),
-		Meta:         metaLine(p),
-		TemplateHref: assignmentHref(a) + "/template",
-		SubmitHref:   assignmentHref(a) + "/submit",
-		UploadTypes:  ".typ," + strings.Join(typst.ImageExts, ","),
-		Open:         p.Status == statusOpen,
-		Notice:       notice,
-		Grading:      gradingLabel(p),
-		PointsLine:   formatPoints(p.Points) + " points",
-		Problems:     s.renderProblems(r.Context(), p, figures),
-	}
-	if p.Bonus > 0 {
-		v.PointsLine += " + " + formatPoints(p.Bonus) + " bonus"
-	}
-	if p.Scored() {
-		v.Pct = formatPercent(p.Score, p.Points)
-		v.PointsLine = fmt.Sprintf("%s/%s", formatPoints(p.Score), formatPoints(p.Points))
+		page:           pg,
+		submissionView: s.newSubmissionView(r.Context(), p, figures),
+		CourseHref:     courseHref(a.Course),
+		CourseLabel:    courseLabel(a.Course),
+		TemplateHref:   assignmentHref(a) + "/template",
+		SubmitHref:     assignmentHref(a) + "/submit",
+		UploadTypes:    ".typ," + strings.Join(typst.ImageExts, ","),
+		Open:           p.Status == statusOpen,
+		Notice:         notice,
 	}
 	if p.Status == statusOpen {
 		v.DueAt, v.Left = formatDue(a.Due), timeLeft(a.Due.Sub(now))
@@ -121,6 +117,25 @@ func (s *Server) showAssignment(w http.ResponseWriter, r *http.Request, a *db.As
 		}
 	}
 	s.render(w, code, "assignment.html", v)
+}
+
+// newSubmissionView renders the submission that p is about. figures are the
+// assignment's.
+func (s *Server) newSubmissionView(ctx context.Context, p progress, figures map[string][]byte) submissionView {
+	v := submissionView{
+		Meta:       metaLine(p),
+		Grading:    gradingLabel(p),
+		PointsLine: formatPoints(p.Points) + " points",
+		Problems:   s.renderProblems(ctx, p, figures),
+	}
+	if p.Bonus > 0 {
+		v.PointsLine += " + " + formatPoints(p.Bonus) + " bonus"
+	}
+	if p.Scored() {
+		v.Pct = formatPercent(p.Score, p.Points)
+		v.PointsLine = fmt.Sprintf("%s/%s", formatPoints(p.Score), formatPoints(p.Points))
+	}
+	return v
 }
 
 // metaLine returns the parts of the line under the assignment's title.

@@ -3,7 +3,7 @@ typst_common = ""                      # path to a custom typst_common folder; "
 
 # Grades are returned grade_delay after the deadline, plus a random extra wait
 # of up to grade_jitter. Units: m, h, d (e.g. "1d12h"). Note that the grader
-# only checks for due assignments every 10 minutes, so there is some inherent
+# only checks for due assignments every minute, so there is some inherent
 # delay even if grade_delay is configured to be very short.
 grade_delay = "24h"
 grade_jitter = "12h"

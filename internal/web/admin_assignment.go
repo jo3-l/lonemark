@@ -37,6 +37,7 @@ type adminAssignmentView struct {
 	Saved           bool   // whether it was just saved
 	Meta            []string
 	StudentViewHref string
+	SubmissionHref  string
 	Submitted       bool // whether there are submissions, so it can't be deleted
 }
 
@@ -104,7 +105,7 @@ func (s *Server) adminAssignment(w http.ResponseWriter, r *http.Request) {
 		Version: version, Action: adminAssignmentHref(a),
 		BlankProblem: adminProblemItem{Points: "10", Editing: true},
 		Figures:      slices.Sorted(maps.Keys(figures)), FigureTypes: strings.Join(typst.ImageExts, ","),
-		Saved: r.URL.Query().Has("saved"), StudentViewHref: assignmentHref(a), Submitted: latest != nil,
+		Saved: r.URL.Query().Has("saved"), StudentViewHref: assignmentHref(a), SubmissionHref: adminSubmissionHref(a), Submitted: latest != nil,
 	}
 	points, bonus := a.TotalPoints()
 	v.Meta = []string{a.Key(), formatPoints(points) + " points"}

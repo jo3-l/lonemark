@@ -1,0 +1,38 @@
+{{define "admin_submission.html"}}{{template "head" .}}
+<div class="head">
+  <div class="l"><h1>{{.AssignmentTitle}}: submission</h1><div class="meta">{{join .Meta " · "}}</div></div>
+  <div class="actions"><a href="{{.EditHref}}">Edit assignment</a></div>
+</div>
+
+{{with .Summary}}
+<section class="card">
+  <h2>{{.Title}}</h2>
+  {{if $.Pct}}<div class="myscore"><span class="big">{{$.Pct}}</span><span class="pts">({{$.PointsLine}})</span></div>{{end}}
+  {{if .Message}}<p class="meta">{{.Message}}</p>{{end}}
+  {{if .RetryError}}<div class="err">The last LLM API call failed and will be retried: {{.RetryError}}</div>{{end}}
+  {{if .GaveUp}}
+  <p class="meta">Grading gave up on:</p>
+  <ul class="failures">{{range .GaveUp}}<li><strong>Q{{.ProblemID}}</strong><span>{{.Error}}</span></li>{{end}}</ul>
+  {{end}}
+  {{if or .CanRegradeFailed .CanRegradeAll}}
+  <div class="buttons">
+    {{if .CanRegradeFailed}}<form method="post" action="{{$.Action}}/regrade-failed"><button class="btn">Regrade failed problems</button></form>{{end}}
+    {{if .CanRegradeAll}}<button class="btn plain" type="button" commandfor="regrade-all" command="show-modal">Regrade all problems</button>{{end}}
+  </div>
+  {{end}}
+</section>
+{{if .CanRegradeAll}}
+<dialog id="regrade-all" aria-labelledby="regrade-all-title">
+  <h2 id="regrade-all-title">Regrade all problems?</h2>
+  <p class="meta">This discards the current scores and feedback, and sends every problem back to the LLM grader.</p>
+  <div class="buttons">
+    <button class="btn plain" type="button" commandfor="regrade-all" command="close">Cancel</button>
+    <form method="post" action="{{$.Action}}/regrade-all"><button class="btn danger">Regrade</button></form>
+  </div>
+</dialog>
+{{end}}
+{{end}}
+
+{{template "problem-cards" .Problems}}
+{{template "highlight-script"}}
+{{template "foot" .}}{{end}}

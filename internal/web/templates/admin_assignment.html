@@ -1,7 +1,7 @@
 {{define "admin_assignment.html"}}{{template "head" .}}
 <div class="head">
   <div class="l"><h1>{{if .New}}New assignment{{else}}{{.Assignment.Title}}{{end}}</h1>{{if .Meta}}<div class="meta">{{join .Meta " · "}}</div>{{end}}</div>
-  {{if not .New}}<div class="actions"><a href="{{.StudentViewHref}}">Open in student view</a></div>{{end}}
+  {{if not .New}}<div class="actions">{{if .Submitted}}<a href="{{.SubmissionHref}}">View submission</a>{{end}}<a href="{{.StudentViewHref}}">Open in student view</a></div>{{end}}
 </div>
 
 <form id="assignment" method="post" action="{{.Action}}" enctype="multipart/form-data">

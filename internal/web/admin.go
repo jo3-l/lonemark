@@ -30,6 +30,9 @@ func (s *Server) handleAdmin(mux *http.ServeMux) {
 	mux.HandleFunc("GET /admin/a/{course}/{id}", s.adminAssignment)
 	mux.HandleFunc("POST /admin/a/{course}/{id}", s.adminSaveAssignment)
 	mux.HandleFunc("POST /admin/a/{course}/{id}/delete", s.adminDeleteAssignment)
+	mux.HandleFunc("GET /admin/a/{course}/{id}/submission", s.adminSubmission)
+	mux.HandleFunc("POST /admin/a/{course}/{id}/submission/regrade-failed", s.adminRegradeFailed)
+	mux.HandleFunc("POST /admin/a/{course}/{id}/submission/regrade-all", s.adminRegradeAll)
 }
 
 func adminCourseHref(co *db.Course) string        { return "/admin" + courseHref(co) }
@@ -58,7 +61,8 @@ type adminCourseRow struct {
 type adminAssignmentRow struct {
 	Title, Href, Due string
 	Problems         int
-	Closed           bool
+	Status, Kind     string // as in courseRow
+	SubmissionHref   string // "" if nothing was submitted
 }
 
 func (s *Server) adminHome(w http.ResponseWriter, r *http.Request) {
@@ -96,11 +100,20 @@ func (s *Server) adminAssignmentRows(co *db.Course) ([]adminAssignmentRow, error
 	if err != nil {
 		return nil, err
 	}
+	now := s.Now()
 	var rows []adminAssignmentRow
 	for i := len(assignments) - 1; i >= 0; i-- {
 		a := assignments[i]
-		rows = append(rows, adminAssignmentRow{Title: a.Title, Href: adminAssignmentHref(a), Due: formatDue(a.Due),
-			Problems: len(a.Problems), Closed: !s.Now().Before(a.Due)})
+		p, err := s.progress(a, now)
+		if err != nil {
+			return nil, err
+		}
+		row := adminAssignmentRow{Title: a.Title, Href: adminAssignmentHref(a), Due: formatDue(a.Due), Problems: len(a.Problems)}
+		row.Status, row.Kind = statusPill(p)
+		if p.Submission != nil {
+			row.SubmissionHref = adminSubmissionHref(a)
+		}
+		rows = append(rows, row)
 	}
 	return rows, nil
 }
