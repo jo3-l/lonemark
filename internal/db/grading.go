@@ -5,6 +5,7 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
+	"time"
 )
 
 // GradingState reads an assignment's grading state, with the results so far.
@@ -167,6 +168,18 @@ func (d *DB) ForceResumeGrading(assignmentKey string) (int, error) {
 	}
 	n, err := res.RowsAffected()
 	return int(n), err
+}
+
+// ReturnResultsEarly moves an assignment's scheduled return time up to now.
+// It doesn't do anything if the scheduled return time has already passed or
+// if grading hasn't started.
+func (d *DB) ReturnResultsEarly(assignmentKey string, now time.Time) error {
+	_, err := d.conn.Exec(`UPDATE assignment_grading_state SET scheduled_return_at = ?1
+		WHERE assignment_id = ?2 AND scheduled_return_at > ?1`, formatTime(now), assignmentKey)
+	if err != nil {
+		return fmt.Errorf("returning the results of %s early: %w", assignmentKey, err)
+	}
+	return nil
 }
 
 // updateProblem runs an update of a problem's grading state, which must exist.

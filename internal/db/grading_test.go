@@ -99,6 +99,10 @@ func TestGradingState(t *testing.T) {
 		t.Error("the state should be complete")
 	}
 
+	want.ScheduledReturnAt = t0.Add(time.Minute)
+	check("returning early", d.ReturnResultsEarly("c/a", t0.Add(time.Minute)))
+	check("returning again", d.ReturnResultsEarly("c/a", t0.Add(2*time.Minute)))
+
 	for what, err := range map[string]error{
 		"result": d.SaveProblemResult("c/a", "9", p2.Result),
 		"error":  d.SaveProblemError("c/a", "9", "bad", false),

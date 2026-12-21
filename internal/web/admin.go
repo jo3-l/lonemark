@@ -31,6 +31,7 @@ func (s *Server) handleAdmin(mux *http.ServeMux) {
 	mux.HandleFunc("POST /admin/a/{course}/{id}", s.adminSaveAssignment)
 	mux.HandleFunc("POST /admin/a/{course}/{id}/delete", s.adminDeleteAssignment)
 	mux.HandleFunc("GET /admin/a/{course}/{id}/submission", s.adminSubmission)
+	mux.HandleFunc("POST /admin/a/{course}/{id}/submission/return-now", s.adminReturnNow)
 	mux.HandleFunc("POST /admin/a/{course}/{id}/submission/regrade-failed", s.adminRegradeFailed)
 	mux.HandleFunc("POST /admin/a/{course}/{id}/submission/regrade-all", s.adminRegradeAll)
 }

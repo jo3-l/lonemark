@@ -14,8 +14,9 @@
   <p class="meta">Grading gave up on:</p>
   <ul class="failures">{{range .GaveUp}}<li><strong>Q{{.ProblemID}}</strong><span>{{.Error}}</span></li>{{end}}</ul>
   {{end}}
-  {{if or .CanRegradeFailed .CanRegradeAll}}
+  {{if or .CanReturnNow .CanRegradeFailed .CanRegradeAll}}
   <div class="buttons">
+    {{if .CanReturnNow}}<form method="post" action="{{$.Action}}/return-now"><button class="btn plain">Return results now</button></form>{{end}}
     {{if .CanRegradeFailed}}<form method="post" action="{{$.Action}}/regrade-failed"><button class="btn">Regrade failed problems</button></form>{{end}}
     {{if .CanRegradeAll}}<button class="btn plain" type="button" commandfor="regrade-all" command="show-modal">Regrade all problems</button>{{end}}
   </div>

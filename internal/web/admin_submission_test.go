@@ -47,7 +47,7 @@ func TestSummarizeGrading(t *testing.T) {
 		{"gave up", submission, grading(db.ProblemGradingState{LastGradingError: "refused", GaveUp: true}), beforeReturn,
 			gradingSummary{Title: "Grading needs attention", GaveUp: []problemFailure{{"2", "refused"}}, CanRegradeFailed: true}},
 		{"graded, not returned", submission, grading(db.ProblemGradingState{Result: &db.ProblemResult{}}), beforeReturn,
-			gradingSummary{Title: "Graded", Message: returns}},
+			gradingSummary{Title: "Graded", Message: returns, CanReturnNow: true}},
 		{"returned", submission, grading(db.ProblemGradingState{Result: &db.ProblemResult{}}), afterReturn,
 			gradingSummary{Title: "Graded", CanRegradeAll: true}},
 	} {
@@ -104,14 +104,39 @@ func TestAdminSubmission(t *testing.T) {
 	grader.Now = site.Now
 	site.now = testDue.Add(time.Hour)
 	grader.GradeDueAssignments(context.Background())
-	expect("graded", []string{"My complete answer", "Results are returned"}, append(results, "Regrade"))
+	expect("graded", []string{"My complete answer", "Results are returned", "Return results now"}, append(results, "Regrade"))
 	site.now = testDue.Add(3 * time.Hour)
-	expect("returned", append(results, "My complete answer", "Regrade all problems"), []string{"Regrade failed problems"})
+	expect("returned", append(results, "My complete answer", "Regrade all problems"), []string{"Regrade failed problems", "Return results now"})
 
 	site.mustAccept(path+"/regrade-all", nil)
 	expect("regrading", []string{"My complete answer", "Grading in progress"}, results)
 	grader.GradeDueAssignments(context.Background())
 	expect("regraded", results, nil)
+}
+
+func TestAdminReturnNow(t *testing.T) {
+	t.Parallel()
+	site := newTestSite(t)
+	if w := site.submit("My answer."); w.Code != http.StatusSeeOther {
+		t.Fatalf("submitting: status %d: %s", w.Code, w.Body)
+	}
+	latest, err := site.db.LatestSubmission("c/a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	site.now = testDue.Add(time.Hour)
+	err = site.db.StartGrading("c/a", &db.AssignmentGradingState{GradedSubmission: latest, GradingStartedAt: site.now,
+		ScheduledReturnAt: testDue.Add(24 * time.Hour), Problems: []*db.ProblemGradingState{{ProblemID: "1"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = site.db.SaveProblemResult("c/a", "1", &db.ProblemResult{EarnedPoints: 3, FeedbackSummary: "Nice proof"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	site.expect("before returning", nil, []string{"Nice proof"})
+	site.mustAccept("/admin/a/c/a/submission/return-now", nil)
+	site.expect("after returning", []string{"Nice proof"}, nil)
 }
 
 func TestAdminRegradeFailed(t *testing.T) {

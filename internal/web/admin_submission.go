@@ -13,7 +13,7 @@ type adminSubmissionView struct {
 	submissionView
 	AssignmentTitle string
 	EditHref        string
-	Action          string // the page's own path, which the regrade forms add to
+	Action          string // the page's own path, which the forms add to
 	Summary         gradingSummary
 }
 
@@ -24,6 +24,7 @@ type gradingSummary struct {
 	Message          string
 	RetryError       string           // why the last LLM API call failed, if it will be retried
 	GaveUp           []problemFailure // the problems that grading gave up on
+	CanReturnNow     bool
 	CanRegradeFailed bool
 	CanRegradeAll    bool
 }
@@ -96,6 +97,7 @@ func summarizeGrading(p progress, state *db.AssignmentGradingState, now time.Tim
 	summary := gradingSummary{Title: "Grading in progress", Message: "Results are returned " + formatDue(state.ScheduledReturnAt) + "."}
 	if state.Complete() {
 		summary.Title = "Graded"
+		summary.CanReturnNow = true
 	} else if !now.Before(state.ScheduledReturnAt) {
 		summary.Message = "Results are returned once grading finishes."
 	}
@@ -106,6 +108,20 @@ func summarizeGrading(p progress, state *db.AssignmentGradingState, now time.Tim
 		}
 	}
 	return summary
+}
+
+// adminReturnNow returns the results of an assignment without waiting for their
+// scheduled time.
+func (s *Server) adminReturnNow(w http.ResponseWriter, r *http.Request) {
+	a := s.lookupAssignment(w, r)
+	if a == nil {
+		return
+	}
+	if err := s.db.ReturnResultsEarly(a.Key(), s.Now()); err != nil {
+		s.serverError(w, err)
+		return
+	}
+	http.Redirect(w, r, adminSubmissionHref(a), http.StatusSeeOther)
 }
 
 // adminRegradeFailed lets the grader try again on the problems that it gave up on.

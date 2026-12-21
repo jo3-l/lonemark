@@ -101,7 +101,7 @@ type Answers struct {
 type AssignmentGradingState struct {
 	GradedSubmission  *Submission // nil if nothing was submitted
 	GradingStartedAt  time.Time
-	ScheduledReturnAt time.Time // when the student may see the results; fixed when grading starts
+	ScheduledReturnAt time.Time // when the student may see the results
 	Problems          []*ProblemGradingState
 }
 
