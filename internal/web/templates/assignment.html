@@ -97,7 +97,7 @@ if (form) {
   <div>
     <strong>{{if .Open}}Submission{{else}}Resubmission{{end}} received</strong>
     <p>{{if .Open}}It will be graded after the deadline.{{else}}It will be graded from scratch, and the results returned later.{{end}}</p>
-    {{with .Problems}}<a href="#{{(index . 0).Anchor}}">Review your answers ↑</a>{{end}}
+    {{with .Problems}}<a href="#{{(index . 0).Anchor}}">Review your answers ↓</a>{{end}}
   </div>
 </div>
 {{end}}{{end}}
