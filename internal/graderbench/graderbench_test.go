@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -21,14 +22,14 @@ const goodReply = `{"summary":"ok","comments":[{"comment":"gap","deduction":0.5}
 
 // stubClient gives every request the same reply, and counts them.
 type stubClient struct {
-	calls int
+	calls atomic.Int64
 	text  string
 	usage llmgrader.Usage
 	err   error
 }
 
 func (c *stubClient) Complete(context.Context, llmgrader.Request) (llmgrader.Reply, error) {
-	c.calls++
+	c.calls.Add(1)
 	return llmgrader.Reply{Text: c.text, Usage: c.usage}, c.err
 }
 
@@ -147,7 +148,7 @@ func TestGradeReusesReplies(t *testing.T) {
 	grade := func(model *Model, trials, wantNewCalls int) []Result {
 		t.Helper()
 		g := newTestGrader(t, model, path, 1000)
-		before := client.calls
+		before := client.calls.Load()
 		if planned, _ := g.DryRun(problems, trials); planned != wantNewCalls {
 			t.Errorf("DryRun = %d, want %d", planned, wantNewCalls)
 		}
@@ -155,7 +156,7 @@ func TestGradeReusesReplies(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if calls := client.calls - before; calls != wantNewCalls || g.SpentUSD() != float64(2*wantNewCalls) {
+		if calls := int(client.calls.Load() - before); calls != wantNewCalls || g.SpentUSD() != float64(2*wantNewCalls) {
 			t.Errorf("%d calls for $%v, want %d at $2 each", calls, g.SpentUSD(), wantNewCalls)
 		}
 		return results
@@ -190,7 +191,8 @@ func TestGradeNoCache(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		client.calls, client.text = 0, replyText
+		client.calls.Store(0)
+		client.text = replyText
 		if planned, _ := g.DryRun(problems, 2); planned != wantNewCalls {
 			t.Errorf("DryRun = %d, want %d", planned, wantNewCalls)
 		}
@@ -198,8 +200,8 @@ func TestGradeNoCache(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if client.calls != wantNewCalls {
-			t.Errorf("%d calls, want %d", client.calls, wantNewCalls)
+		if calls := int(client.calls.Load()); calls != wantNewCalls {
+			t.Errorf("%d calls, want %d", calls, wantNewCalls)
 		}
 		for _, r := range results {
 			for _, trial := range r.Trials {
@@ -219,29 +221,30 @@ func TestGradeStops(t *testing.T) {
 	fullUsage := llmgrader.Usage{OutputTokens: 10}
 	tests := []struct {
 		name         string
-		client       stubClient
+		client       *stubClient
 		maxSpend     float64
 		wantCalls    int
 		wantSaved    int
 		wantSpentUSD float64
 		wantErr      error // nil if every problem should be graded
 	}{
-		{"all fit", stubClient{text: goodReply, usage: fullUsage}, 2 * maxCost, 2, 2, 20, nil},
-		{"no room for the second call", stubClient{text: goodReply, usage: fullUsage}, 2*maxCost - 1, 1, 1, 10, ErrOverBudget},
-		{"no room for any call", stubClient{text: goodReply, usage: fullUsage}, maxCost - 1, 0, 0, 0, ErrOverBudget},
-		{"unknown usage counts in full", stubClient{text: goodReply}, 2*maxCost - 1, 1, 1, 10, ErrOverBudget},
-		{"rejected", stubClient{err: llmgrader.ErrRejected}, 100, 1, 0, 0, llmgrader.ErrRejected},
-		{"timed out, so perhaps billed", stubClient{err: context.DeadlineExceeded}, 100, 1, 0, 10, context.DeadlineExceeded},
-		{"refused", stubClient{err: llmgrader.ErrFinal, usage: fullUsage}, 100, 2, 2, 20, nil},
-		{"not JSON", stubClient{text: "Looks fine!", usage: fullUsage}, 100, 2, 2, 20, nil},
+		{"all fit", &stubClient{text: goodReply, usage: fullUsage}, 2 * maxCost, 2, 2, 20, nil},
+		{"no room for the second call", &stubClient{text: goodReply, usage: fullUsage}, 2*maxCost - 1, 1, 1, 10, ErrOverBudget},
+		{"no room for any call", &stubClient{text: goodReply, usage: fullUsage}, maxCost - 1, 0, 0, 0, ErrOverBudget},
+		{"unknown usage counts in full", &stubClient{text: goodReply}, 2*maxCost - 1, 1, 1, 10, ErrOverBudget},
+		{"rejected", &stubClient{err: llmgrader.ErrRejected}, 100, 1, 0, 0, llmgrader.ErrRejected},
+		{"timed out, so perhaps billed", &stubClient{err: context.DeadlineExceeded}, 100, 1, 0, 10, context.DeadlineExceeded},
+		{"refused", &stubClient{err: llmgrader.ErrFinal, usage: fullUsage}, 100, 2, 2, 20, nil},
+		{"not JSON", &stubClient{text: "Looks fine!", usage: fullUsage}, 100, 2, 2, 20, nil},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "replies.jsonl")
 			g := newTestGrader(t, testModel(), path, tc.maxSpend)
-			results, err := g.Grade(t.Context(), &tc.client, testProblems(t), 1)
-			if !errors.Is(err, tc.wantErr) || tc.client.calls != tc.wantCalls || math.Abs(g.SpentUSD()-tc.wantSpentUSD) > 1e-9 {
-				t.Errorf("%d calls, $%v spent, error %v; want %d, $%v, %v", tc.client.calls, g.SpentUSD(), err, tc.wantCalls, tc.wantSpentUSD, tc.wantErr)
+			results, err := g.Grade(t.Context(), tc.client, testProblems(t), 1)
+			calls := int(tc.client.calls.Load())
+			if !errors.Is(err, tc.wantErr) || calls != tc.wantCalls || math.Abs(g.SpentUSD()-tc.wantSpentUSD) > 1e-9 {
+				t.Errorf("%d calls, $%v spent, error %v; want %d, $%v, %v", calls, g.SpentUSD(), err, tc.wantCalls, tc.wantSpentUSD, tc.wantErr)
 			}
 			saved, err := loadReplies(path)
 			if err != nil || len(saved) != tc.wantSaved {
