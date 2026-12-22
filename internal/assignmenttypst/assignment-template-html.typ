@@ -29,7 +29,34 @@
 // Highlights body, the quote that comment n refers to. ApplyHighlights inserts calls
 // to it, and IntactHighlights finds the <mark> tags (both in highlights.go), so keep
 // the tag's form in sync with the regexp there.
-#let lm-mark(n, body) = html.elem("mark", attrs: (data-c: str(n)), [#body#html.elem("sup", str(n))])
+#let lm-mark(n, body) = {
+  // To render highlighted block equations correctly, we need to wrap them (plus their
+  // attached footnote marker, if any) in a block. So we separate the content manually into
+  // block equations and regular content, and deal with the block equations accordingly.
+  let is-display-equation(it) = it.func() == math.equation and it.block
+  let mark(piece, suffix: none) = {
+    let elem = html.elem("mark", attrs: (data-c: str(n)), piece + suffix)
+    if is-display-equation(piece) { block(elem) } else { elem }
+  }
+
+  // Separate the quote into display equations and content between them.
+  let pieces = ()
+  let since-last-equation = none
+  for child in body.at("children", default: (body,)) {
+    if is-display-equation(child) {
+      pieces += (since-last-equation, child)
+      since-last-equation = none
+    } else {
+      since-last-equation += child
+    }
+  }
+  pieces.push(since-last-equation)
+  pieces = pieces.filter(piece => piece not in (none, [ ]))
+
+  let last-piece = pieces.pop()
+  pieces.map(mark).join()
+  mark(last-piece, suffix: html.elem("sup", str(n)))
+}
 #let assignment(doc, ..args) = {
   show: proof-env-rules
   // as in the paged layout, so that references to equations compile

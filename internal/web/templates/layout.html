@@ -100,6 +100,9 @@ h2.sec{margin:8px 0 -8px;font:600 22px/1.35 var(--sans)}
 .fb .typ math{font-size:1.1em}
 mark[data-c]{background:#FFF1A8;border-radius:2px;padding:0 1px;color:inherit}
 mark[data-c] sup{font:600 11px var(--sans);color:var(--muted);margin-left:2px}
+mark[data-c]:has(>math[display="block"]){position:relative;margin:6px 0;padding:4px 0}
+mark[data-c]>math[display="block"]{margin:0}
+mark[data-c]>math[display="block"]~p{position:absolute;top:0;right:6px;margin:0}
 mark[data-c].on{background:#FFD54A}
 .cm{all:unset;box-sizing:border-box;display:flex;gap:10px;align-items:flex-start;width:100%;padding:6px 8px;margin:0 -8px;border-radius:6px;cursor:pointer;font:15px/1.55 var(--sans);color:var(--fg)}
 .cm>.typ{flex:1;min-width:0}
